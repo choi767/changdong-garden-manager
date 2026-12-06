@@ -153,14 +153,16 @@ function PreparationWorkList({ data, targetLabel }: {
         const target = { recordType: "PREPARATION" as const, recordId: log.id };
         const photos = photosForTarget(data.photos, target);
         return <article className="preparation-work-row" key={log.id}>
-          <p>{log.workDate} · <strong>{log.workType}</strong> · {labels.join(", ")}</p>
+          <div className="preparation-work-heading">
+            <p>{log.workDate} · <strong>{log.workType}</strong> · {labels.join(", ")}</p>
+            {canEdit && <div className="preparation-work-actions">
+              <button className="secondary-button" type="button" disabled={Boolean(deletingId)} onClick={() => { setError(""); setEditingId(log.id); }}>수정</button>
+              <button className="danger-button" type="button" disabled={Boolean(deletingId)} onClick={() => void removeRecord(log)}>삭제</button>
+            </div>}
+          </div>
           {log.content && <p className="preparation-work-content">{log.content}</p>}
-          {log.targets.length > 1 && (photos.length > 0 || canEdit) && <small>선택한 틀의 공동 작업 사진</small>}
+          {log.targets.length > 1 && photos.length > 0 && <small>선택한 틀의 공동 작업 사진</small>}
           {canEdit && <RecordPhotoGallery photos={photos} target={target} onDeletePhoto={(id) => void removePhoto(id, log.targets.length > 1)} />}
-          {canEdit && <div className="button-row compact">
-            <button className="secondary-button compact-action" type="button" disabled={Boolean(deletingId)} onClick={() => { setError(""); setEditingId(log.id); }}>수정</button>
-            <button className="danger-button compact-action" type="button" disabled={Boolean(deletingId)} onClick={() => void removeRecord(log)}>삭제</button>
-          </div>}
         </article>;
       })}
       {editing && createPortal(<div className="modal-backdrop record-edit-backdrop">
