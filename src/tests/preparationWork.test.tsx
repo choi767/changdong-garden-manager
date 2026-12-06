@@ -190,3 +190,48 @@ it("같은 날 재배를 끝내고 준비한 뒤 저장과 편입을 연달아 �
   await store.updateManagementBasicInfo(newSheet.id, { startDate: "2026-12-02", endDate: null });
   expect(current().preparationWorkLogs![0].targets[0].membershipId).toBe(newMembership.id);
 });
+
+it("관리표에서 공유 준비작업을 수정하고 틀 상세에서 사진과 함께 삭제한다", async () => {
+  const store = useGardenStore.getState();
+  await store.setBedPreparation(first, true);
+  await store.setBedPreparation(second, true);
+  const photo = { imageBlob: new Blob(["photo"]), thumbnailBlob: new Blob(["thumb"]), mimeType: "image/jpeg",
+    fileSize: 10, photoDate: "2026-12-06", description: "준비작업 사진" };
+  await store.addPreparationWork({ bedIds: [first, second] }, work("로터리, 멀칭"), [photo]);
+  const sheet = await store.createGroup([first], "2026-12-06");
+  const original = current().preparationWorkLogs![0];
+  const originalPhoto = current().photos[0];
+  const page = render(<MemoryRouter initialEntries={[`/sheets/${sheet.id}`]}>
+    <Routes><Route path="/sheets/:sheetId" element={<ManagementSheetPage />} /></Routes>
+  </MemoryRouter>);
+  const section = within(screen.getByRole("heading", { name: "틀별 준비작업" }).closest("section")!);
+  const regularOptions = within(screen.getByRole("heading", { name: "작업이력 및 일정" }).closest("form")!)
+    .getAllByRole("checkbox").map((checkbox) => checkbox.parentElement?.textContent);
+  fireEvent.click(section.getByRole("button", { name: "수정" }));
+  const dialog = within(screen.getByRole("dialog", { name: "준비작업 수정" }));
+  expect(dialog.getAllByRole("checkbox").map((checkbox) => checkbox.parentElement?.textContent)).toEqual(regularOptions);
+  expect(dialog.getByText(/틀 1-1, 1-2의 이력/)).toBeInTheDocument();
+  fireEvent.change(dialog.getByLabelText("작업내용"), { target: { value: "작업 메모 수정" } });
+  fireEvent.click(dialog.getByRole("button", { name: "수정 저장" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "준비작업 수정" })).not.toBeInTheDocument());
+  expect(current().preparationWorkLogs![0]).toEqual({ ...original, content: "작업 메모 수정" });
+  expect(current().photos[0]).toEqual(originalPhoto);
+  page.unmount();
+
+  render(<MemoryRouter initialEntries={[`/beds/${second}`]}>
+    <Routes><Route path="/beds/:bedId" element={<BedDetailPage />} /></Routes>
+  </MemoryRouter>);
+  expect(screen.getByText("작업 메모 수정")).toBeInTheDocument();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    const remove = screen.getByRole("button", { name: "삭제" });
+    fireEvent.click(remove);
+    expect(current().preparationWorkLogs).toHaveLength(1);
+    fireEvent.click(remove);
+    await screen.findByText("기록된 준비작업이 없습니다.");
+    expect(confirm).toHaveBeenCalledWith("틀 1-1, 1-2의 준비작업 기록과 첨부 사진을 삭제할까요?");
+    expect(current().photos).toHaveLength(0);
+  } finally {
+    confirm.mockRestore();
+  }
+});

@@ -24,6 +24,25 @@ function releaseDate(data: AppData, bedId: string, before?: ManagementGroupBedMe
   return groupEnd && groupEnd < removedOn ? groupEnd : removedOn;
 }
 
+function validateWorkWindow(data: AppData, bedId: string, workDate: string, membership?: ManagementGroupBedMembership): void {
+  const code = data.beds.find((item) => item.id === bedId)?.displayCode ?? bedId;
+  if (membership) {
+    const joinedOn = preparationDate(new Date(membership.addedAt));
+    if (workDate > joinedOn) throw new Error(`${code} 틀의 편입일(${joinedOn})까지 진행한 준비작업만 기록할 수 있습니다.`);
+  }
+  const releasedOn = releaseDate(data, bedId, membership);
+  if (releasedOn && workDate < releasedOn) throw new Error(`${code} 틀의 직전 관리가 끝난 날(${releasedOn}) 이후의 작업을 입력해 주세요.`);
+}
+
+export function validatePreparationWorkEditDate(data: AppData, log: PreparationWorkLog, workDate: string): void {
+  if (log.workDate === workDate) return;
+  validatePreparationWorkDate(workDate);
+  for (const target of log.targets) {
+    const membership = data.memberships.find((item) => item.id === target.membershipId);
+    if (!target.membershipId || membership) validateWorkWindow(data, target.bedId, workDate, membership);
+  }
+}
+
 export function validatePreparationWorkDate(workDate: string): void {
   const date = new Date(`${workDate}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== workDate) {
@@ -45,10 +64,7 @@ export function preparationTargets(data: AppData, target: PreparationWorkTarget,
       if (!membership || !bed) throw new Error("기록을 연결할 틀 편입 이력을 찾을 수 없습니다.");
       if (seenBeds.has(bed.id)) throw new Error(`${bed.displayCode} 틀의 편입 이력은 한 번만 선택해 주세요.`);
       seenBeds.add(bed.id);
-      const joinedOn = preparationDate(new Date(membership.addedAt));
-      if (workDate > joinedOn) throw new Error(`${bed.displayCode} 틀의 편입일(${joinedOn})까지 진행한 준비작업만 보완할 수 있습니다.`);
-      const releasedOn = releaseDate(data, bed.id, membership);
-      if (releasedOn && workDate < releasedOn) throw new Error(`${bed.displayCode} 틀의 직전 관리가 끝난 날(${releasedOn}) 이후의 작업을 입력해 주세요.`);
+      validateWorkWindow(data, bed.id, workDate, membership);
       return { bedId: bed.id, membershipId: membership.id };
     });
   }
@@ -58,8 +74,7 @@ export function preparationTargets(data: AppData, target: PreparationWorkTarget,
   return bedIds.map((bedId) => {
     const bed = data.beds.find((item) => item.id === bedId);
     if (!bed || !canRecordPreparation(data, bed)) throw new Error(`${bed?.displayCode ?? "선택한 틀"}의 상태를 확인해 주세요. 준비중인 틀에만 기록할 수 있습니다.`);
-    const releasedOn = releaseDate(data, bedId);
-    if (releasedOn && workDate < releasedOn) throw new Error(`${bed.displayCode} 틀의 직전 관리가 끝난 날(${releasedOn}) 이후의 작업을 입력해 주세요.`);
+    validateWorkWindow(data, bedId, workDate);
     return { bedId, membershipId: null };
   });
 }

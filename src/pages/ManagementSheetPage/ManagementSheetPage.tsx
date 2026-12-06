@@ -15,6 +15,7 @@ import PhotoAttachmentButton, { PendingPhotoList } from "../../components/common
 import { prepareRecordPhotos, validatePhotoFiles } from "../../utils/recordPhotos";
 import RecordEditDialog, { type RecordEditTarget } from "../../components/common/RecordEditDialog";
 import { WORK_TYPE_OPTIONS } from "../../domain/services/workTypes";
+import WorkTypeOptions from "../../components/common/WorkTypeOptions";
 import { SheetPreparationWork } from "../../components/preparation/PreparationWork";
 
 const PHOTO_MAX_SIDE = 1280;
@@ -1254,18 +1255,8 @@ export default function ManagementSheetPage() {
             </label>
             <fieldset className="work-type-fieldset span-2" aria-describedby={workTypeError ? "work-type-error" : undefined}>
               <legend>작업 종류</legend>
-              <div className="work-type-options">
-                {WORK_TYPE_OPTIONS.map((option) => (
-                  <label className={`work-type-option ${workTypes.includes(option) ? "checked" : ""}`} key={option}>
-                    <input type="checkbox" checked={workTypes.includes(option)} onChange={(event) => {
-                      const checked = event.target.checked;
-                      setWorkTypes((current) => checked ? [...current, option] : current.filter((item) => item !== option));
-                      setWorkTypeError("");
-                    }} disabled={sheet.status !== "ACTIVE" || cultivationBlocksOtherActions} />
-                    <span>{option}</span>
-                  </label>
-                ))}
-              </div>
+              <WorkTypeOptions selected={workTypes} disabled={sheet.status !== "ACTIVE" || cultivationBlocksOtherActions}
+                onChange={(values) => { setWorkTypes(values); setWorkTypeError(""); }} />
               {workTypeError && <p id="work-type-error" className="form-error" role="alert">{workTypeError}</p>}
             </fieldset>
             <div className="repeat-row span-2">

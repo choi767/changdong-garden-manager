@@ -11,7 +11,7 @@ import { normalizePlantName, validateAddSheetPlant, validateNewPlantName } from 
 import { makeId, nowIso, todayIsoDate } from "../utils/id";
 import { withTimeout } from "../utils/withTimeout";
 import { makeRecordPatch, type EditableRecordKind } from "../domain/services/recordEditing";
-import { linkPreparationWork, preparationTargets, type PreparationWorkTarget } from "../domain/services/preparationWork";
+import { linkPreparationWork, preparationTargets, validatePreparationWorkEditDate, type PreparationWorkTarget } from "../domain/services/preparationWork";
 import { getWorkBedTargets } from "../domain/services/selectors";
 
 const repository = createGardenRepository();
@@ -72,6 +72,7 @@ type ObservationMemoInput = Pick<ObservationMemo, "managementSheetId" | "managem
 type PestRecordInput = Pick<PestRecord, "managementSheetId" | "managementSheetPlantId" | "detectedDate" | "pestType" | "severity" | "symptom" | "action">;
 type PhotoInput = { managementSheetId: string } & Pick<Photo, "managementSheetPlantId" | "imageBlob" | "thumbnailBlob" | "mimeType" | "fileSize" | "description" | "photoDate"> & Partial<Pick<Photo, "recordType" | "recordId" | "albumId">>;
 type AttachedPhotoInput = Omit<PhotoInput, "managementSheetId" | "managementSheetPlantId" | "recordType" | "recordId">;
+type PreparationWorkInput = Pick<PreparationWorkLog, "workDate" | "workType" | "content">;
 type BedWorkInput = Pick<WorkLog, "workType" | "content"> & {
   dates: { date: string; scheduled: boolean }[];
   sourceSheetId: string;
@@ -94,7 +95,9 @@ interface GardenState {
   load: () => Promise<void>;
   clearNotice: () => void;
   setBedPreparation: (bedId: string, preparing: boolean) => Promise<void>;
-  addPreparationWork: (target: PreparationWorkTarget, input: Pick<PreparationWorkLog, "workDate" | "workType" | "content">, photos: AttachedPhotoInput[]) => Promise<void>;
+  addPreparationWork: (target: PreparationWorkTarget, input: PreparationWorkInput, photos: AttachedPhotoInput[]) => Promise<void>;
+  updatePreparationWork: (recordId: string, input: PreparationWorkInput) => Promise<void>;
+  deletePreparationWork: (recordId: string) => Promise<void>;
   createGroup: (bedIds: string[], startDate: string) => Promise<ManagementSheet>;
   addBedsToGroup: (groupId: string, bedIds: string[]) => Promise<void>;
   removeBedsFromGroup: (groupId: string, bedIds: string[]) => Promise<void>;
@@ -447,6 +450,29 @@ export const useGardenStore = create<GardenState>((set, get) => ({
         id, targets, workType, workDate: input.workDate, content: input.content.trim(), createdAt: nowIso()
       }];
       for (const photo of attachments) data.photos.push(makeAttachedPhoto(photo, null, null, "PREPARATION", id));
+    });
+  },
+
+  async updatePreparationWork(recordId, input) {
+    await persistMutation(set, () => get().data, "준비작업을 수정했습니다.", (data) => {
+      const records = [...(data.preparationWorkLogs ?? [])];
+      const index = records.findIndex((item) => item.id === recordId);
+      const record = records[index];
+      if (!record) throw new Error("수정할 준비작업을 찾을 수 없습니다.");
+      const workType = input.workType.trim();
+      if (!workType) throw new Error("작업 종류를 선택하거나 입력해 주세요.");
+      validatePreparationWorkEditDate(data, record, input.workDate);
+      records[index] = { ...record, workDate: input.workDate, workType, content: input.content.trim() };
+      data.preparationWorkLogs = records;
+    });
+  },
+
+  async deletePreparationWork(recordId) {
+    await persistMutation(set, () => get().data, "준비작업을 삭제했습니다.", (data) => {
+      const records = data.preparationWorkLogs ?? [];
+      if (!records.some((item) => item.id === recordId)) throw new Error("삭제할 준비작업을 찾을 수 없습니다.");
+      data.preparationWorkLogs = records.filter((item) => item.id !== recordId);
+      data.photos = data.photos.filter((photo) => photo.recordType !== "PREPARATION" || photo.recordId !== recordId);
     });
   },
 
