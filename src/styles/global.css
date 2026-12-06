@@ -671,7 +671,13 @@ button:disabled, select:disabled { opacity: .55; cursor: not-allowed; }
   aspect-ratio: 763 / 683;
 }
 .zone-map-canvas-z3 {
-  aspect-ratio: 537 / 360;
+  aspect-ratio: 694 / 600;
+}
+.zone-map-canvas-z3 .zone-bed-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 .zone-map-canvas-z4 {
   aspect-ratio: 4 / 3;

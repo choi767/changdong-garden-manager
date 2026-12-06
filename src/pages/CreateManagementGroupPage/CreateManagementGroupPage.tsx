@@ -4,6 +4,7 @@ import { bedStatusLabel } from "../../domain/enums/status";
 import { getNextGroupNumber, isBedAvailable } from "../../domain/services/groupRules";
 import { useGardenStore } from "../../stores/gardenStore";
 import { zone6MapLayout } from "../../domain/services/zone6";
+import { zone3MapLayout } from "../../domain/services/zone3";
 
 type MapPosition = {
   left: number;
@@ -101,18 +102,7 @@ const zoneMapLayouts: Record<number, Record<string, MapPosition>> = {
     48: { left: 90.8, top: 86, width: 9.2, height: 6.8 },
     49: { left: 90.8, top: 95, width: 9.2, height: 6.8 }
   },
-  3: {
-    1: { left: 14.5, top: 11, width: 8.5, height: 34 },
-    2: { left: 14.5, top: 56, width: 8.5, height: 34 },
-    3: { left: 30.3, top: 11, width: 8.5, height: 34 },
-    4: { left: 30.3, top: 56, width: 8.5, height: 34 },
-    5: { left: 46.1, top: 11, width: 8.5, height: 34 },
-    6: { left: 46.1, top: 56, width: 8.5, height: 34 },
-    7: { left: 61.9, top: 11, width: 8.5, height: 34 },
-    8: { left: 61.9, top: 56, width: 8.5, height: 34 },
-    9: { left: 77.7, top: 11, width: 8.5, height: 34 },
-    10: { left: 77.7, top: 56, width: 8.5, height: 34 }
-  },
+  3: zone3MapLayout,
   4: {
     1: { left: 8, top: 8, width: 14, height: 18.7 },
     2: { left: 32, top: 8, width: 14, height: 18.7 },

@@ -17,6 +17,41 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("startup data recovery", () => {
+  it("기존 스냅샷에 존3의 빠진 틀만 추가하고 새 틀을 저장할 수 있다", async () => {
+    const snapshot = createInitialData();
+    snapshot.beds = snapshot.beds.filter((bed) => bed.zoneNumber !== 3 || bed.bedNumber <= 10);
+    const existingBed = snapshot.beds.find((bed) => bed.id === "bed_3_10")!;
+    existingBed.status = "ACTIVE";
+    mocks.load.mockResolvedValue(snapshot);
+    mocks.save.mockResolvedValue(undefined);
+
+    await useGardenStore.getState().load();
+    const beds = useGardenStore.getState().data!.beds.filter((bed) => bed.zoneNumber === 3);
+    expect(beds.map((bed) => bed.displayCode)).toEqual(Array.from({ length: 18 }, (_, index) => `3-${index + 1}`));
+    expect(beds.find((bed) => bed.id === existingBed.id)).toBe(existingBed);
+    expect(beds.at(-1)).toMatchObject({ id: "bed_3_18", status: "FALLOW" });
+    expect(mocks.save).toHaveBeenCalledOnce();
+
+    await useGardenStore.getState().setBedPreparation("bed_3_18", true);
+    const saved = mocks.save.mock.lastCall?.[0] as AppData;
+    expect(saved.beds.filter((bed) => bed.zoneNumber === 3)).toHaveLength(18);
+    expect(saved.beds.find((bed) => bed.id === "bed_3_18")?.status).toBe("PREPARING");
+  });
+
+  it("다른 기기가 먼저 존3 틀을 추가했다면 최신 스냅샷을 사용한다", async () => {
+    const latest = createInitialData();
+    const newBed = latest.beds.find((bed) => bed.id === "bed_3_18")!;
+    newBed.status = "PREPARING";
+    const older = { ...latest, beds: latest.beds.filter((bed) => bed.id !== newBed.id) };
+    mocks.load.mockResolvedValueOnce(older).mockResolvedValueOnce(latest);
+    mocks.save.mockRejectedValueOnce(Object.assign(new Error(), { name: "CloudConflictError" }));
+
+    await useGardenStore.getState().load();
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(useGardenStore.getState().loadError).toBeNull();
+    expect(useGardenStore.getState().data?.beds.find((bed) => bed.id === newBed.id)).toBe(newBed);
+  });
+
   it("passes the last complete IndexedDB snapshot to the cloud loader for photo reuse", async () => {
     const cached = createInitialData();
     mocks.read.mockResolvedValue(cached);

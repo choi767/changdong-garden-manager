@@ -1,5 +1,6 @@
 import type { AppData, Bed, Zone } from "../entities/models";
 import { nowIso } from "../../utils/id";
+import { zone3BedNumbers, zone3MapLayout } from "./zone3";
 import { ensureZone6 } from "./zone6";
 
 interface BedSpec {
@@ -30,10 +31,14 @@ function createZone(zoneNumber: number): Zone {
 }
 
 function bedLayout(zoneNumber: number, bedNumber: number, count: number): Pick<Bed, "positionX" | "positionY" | "width" | "height" | "rotation" | "zIndex"> {
-  const cols = zoneNumber === 1 ? 6 : zoneNumber === 2 ? 7 : zoneNumber === 3 ? 5 : 4;
+  if (zoneNumber === 3) {
+    const { left, top, width, height } = zone3MapLayout[bedNumber];
+    return { positionX: left, positionY: top, width, height, rotation: 0, zIndex: bedNumber };
+  }
+  const cols = zoneNumber === 1 ? 6 : zoneNumber === 2 ? 7 : 4;
   const row = Math.floor((bedNumber - 1) / cols);
   const col = (bedNumber - 1) % cols;
-  const zoneTop = zoneNumber === 1 ? 8 : zoneNumber === 2 ? 48 : zoneNumber === 3 ? 8 : 48;
+  const zoneTop = zoneNumber === 1 ? 8 : 48;
   const zoneLeft = zoneNumber === 1 || zoneNumber === 2 ? 5 : 62;
   const width = Math.min(8.5, 42 / cols);
   const height = Math.min(6, 28 / Math.max(1, Math.ceil(count / cols)));
@@ -80,7 +85,7 @@ export function createInitialData(): AppData {
   const beds = [
     ...createBeds(zones[0], 24),
     ...createBedsFromSpecs(zones[1], zone2BedSpecs),
-    ...createBeds(zones[2], 10),
+    ...createBedsFromSpecs(zones[2], zone3BedNumbers.map((bedNumber) => ({ bedNumber }))),
     ...createBeds(zones[3], 12)
   ];
 

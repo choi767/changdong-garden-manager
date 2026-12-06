@@ -24,11 +24,12 @@ describe("창동 틀밭관리 업무 규칙", () => {
       expect(position.top + position.height).toBeLessThanOrEqual(100);
     }
   });
-  it("초기 데이터는 Zone1 24개, Zone2 43개, Zone3 10개 틀을 만든다", () => {
+  it("초기 데이터는 Zone1 24개, Zone2 53개, Zone3 18개 틀을 만든다", () => {
     const data = createInitialData();
     expect(data.beds.filter((bed) => bed.zoneNumber === 1)).toHaveLength(24);
     expect(data.beds.filter((bed) => bed.zoneNumber === 2)).toHaveLength(53);
-    expect(data.beds.filter((bed) => bed.zoneNumber === 3)).toHaveLength(10);
+    expect(data.beds.filter((bed) => bed.zoneNumber === 3).map((bed) => bed.displayCode))
+      .toEqual(Array.from({ length: 18 }, (_, index) => `3-${index + 1}`));
     expect(data.beds.some((bed) => bed.displayCode === "2-43-a")).toBe(true);
     expect(data.beds.some((bed) => bed.displayCode === "2-49")).toBe(true);
     expect(data.beds.every((bed) => bed.status === "FALLOW")).toBe(true);
