@@ -24,12 +24,16 @@ function releaseDate(data: AppData, bedId: string, before?: ManagementGroupBedMe
   return groupEnd && groupEnd < removedOn ? groupEnd : removedOn;
 }
 
-export function preparationTargets(data: AppData, target: PreparationWorkTarget, workDate: string): PreparationWorkLog["targets"] {
+export function validatePreparationWorkDate(workDate: string): void {
   const date = new Date(`${workDate}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(workDate) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== workDate) {
-    throw new Error("작업일을 입력해 주세요.");
+    throw new Error("작업일의 연도, 월, 일을 모두 입력해 주세요.");
   }
   if (workDate > preparationDate()) throw new Error("준비작업은 오늘까지 완료한 작업만 기록할 수 있습니다.");
+}
+
+export function preparationTargets(data: AppData, target: PreparationWorkTarget, workDate: string): PreparationWorkLog["targets"] {
+  validatePreparationWorkDate(workDate);
 
   if ("membershipIds" in target) {
     const membershipIds = [...new Set(target.membershipIds)];

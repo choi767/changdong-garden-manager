@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { AppData, PreparationWorkLog } from "../../domain/entities/models";
 import { photosForTarget } from "../../domain/services/photoRules";
-import { preparationDate, type PreparationWorkTarget } from "../../domain/services/preparationWork";
+import { preparationDate, validatePreparationWorkDate, type PreparationWorkTarget } from "../../domain/services/preparationWork";
 import { PREPARATION_WORK_TYPES } from "../../domain/services/workTypes";
 import { useGardenStore } from "../../stores/gardenStore";
 import { PHOTO_ACCEPT, prepareRecordPhotos, validatePhotoFiles } from "../../utils/recordPhotos";
@@ -22,22 +22,27 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [savedDate, setSavedDate] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || readOnly || !target) return;
+    if (saving || readOnly) return;
     const workType = [...new Set(PREPARATION_WORK_TYPES.filter((option) => workTypes.includes(option))
       .map((option) => option === "직접입력" ? customType.trim() : option).filter(Boolean))].join(", ");
     setError("");
+    setSavedDate("");
     setSaving(true);
     try {
+      if (!target) throw new Error("준비작업을 기록할 틀을 선택해 주세요.");
+      validatePreparationWorkDate(workDate);
       if (!workType || (workTypes.includes("직접입력") && !customType.trim())) throw new Error("작업 종류를 선택하거나 입력해 주세요.");
-      const photos = await prepareRecordPhotos(files, { photoDate: workDate, description: "준비작업 사진" });
+      const photos = files.length ? await prepareRecordPhotos(files, { photoDate: workDate, description: "준비작업 사진" }) : [];
       await addPreparationWork(target, { workDate, workType, content }, photos);
       setWorkTypes([]);
       setCustomType("");
       setContent("");
       setFiles([]);
+      setSavedDate(workDate);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "준비작업을 저장하지 못했습니다.");
@@ -47,7 +52,7 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
   }
 
   return (
-    <form className="form-stack" onSubmit={(event) => void submit(event)}>
+    <form className="form-stack" noValidate onSubmit={(event) => void submit(event)}>
       <label>작업일 <input type="date" required max={maxDate ?? preparationDate()} value={workDate} onChange={(event) => setWorkDate(event.target.value)} disabled={readOnly || saving} /></label>
       <fieldset className="preparation-choices" disabled={readOnly || saving}>
         <legend>작업 종류</legend>
@@ -61,7 +66,7 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
       </fieldset>
       {workTypes.includes("직접입력") && <label>작업 종류 직접 입력 <input required value={customType} onChange={(event) => setCustomType(event.target.value)} disabled={readOnly || saving} /></label>}
       <label>작업내용 <textarea rows={3} value={content} onChange={(event) => setContent(event.target.value)} disabled={readOnly || saving} /></label>
-      <label>준비작업 사진 ({files.length}/3)
+      <label>준비작업 사진 ({files.length}/3, 선택)
         <input type="file" multiple accept={PHOTO_ACCEPT} disabled={readOnly || saving} onChange={(event) => {
           const selected = [...(event.target.files ?? [])];
           event.target.value = "";
@@ -76,8 +81,10 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
         }} />
       </label>
       {files.length > 0 && <PendingPhotoList files={files} onChange={setFiles} disabled={readOnly || saving} />}
+      {readOnly && <p className="form-error">기존 사진을 불러온 뒤 저장할 수 있습니다.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="primary-button" type="submit" disabled={!target || readOnly || saving}>{saving ? "저장 중…" : "준비작업 저장"}</button>
+      {savedDate && <p role="status">{savedDate} 준비작업을 저장했습니다.</p>}
+      <button className="primary-button" type="submit" disabled={readOnly || saving}>{saving ? "저장 중…" : "준비작업 저장"}</button>
     </form>
   );
 }

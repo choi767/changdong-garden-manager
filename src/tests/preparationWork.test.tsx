@@ -62,7 +62,7 @@ it("홈에서 여러 준비중 틀에 같은 작업과 사진을 한 번 저장�
   fireEvent.click(screen.getByRole("checkbox", { name: "1-1" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "1-2" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "멀칭" }));
-  fireEvent.change(screen.getByLabelText("준비작업 사진 (0/3)"), {
+  fireEvent.change(screen.getByLabelText("준비작업 사진 (0/3, 선택)"), {
     target: { files: [new File(["photo"], "mulch.jpg", { type: "image/jpeg" })] }
   });
   fireEvent.click(screen.getByRole("button", { name: "준비작업 저장" }));
@@ -82,6 +82,31 @@ it("홈에서 여러 준비중 틀에 같은 작업과 사진을 한 번 저장�
   const { preparationWorkLogs: _newCollection, ...oldBackup } = previous;
   const restoredOld = await serializeAppData(deserializeAppData(oldBackup));
   expect(diffSnapshots(serialized, restoredOld).preparationWorkLogs).toEqual({ upserts: [], deleteIds: [entry.id] });
+});
+
+it("작업일이 비었을 때 화면에 이유를 표시하고 과거 작업일은 사진 없이 저장한다", async () => {
+  const store = useGardenStore.getState();
+  const previous = await store.createGroup([first], "2026-08-01");
+  await store.closeManagement(previous.id, "2026-08-18");
+  await store.setBedPreparation(first, true);
+  render(<MemoryRouter initialEntries={[`/preparation?bedId=${first}`]}>
+    <PreparationWorkPage />
+  </MemoryRouter>);
+
+  const saveButton = screen.getByRole("button", { name: "준비작업 저장" });
+  const dateInput = screen.getByLabelText("작업일");
+  expect(saveButton.closest("form")).toHaveAttribute("novalidate");
+  fireEvent.click(screen.getByRole("checkbox", { name: "방제(토양 수작업벌레잡기)" }));
+  fireEvent.change(dateInput, { target: { value: "" } });
+  fireEvent.click(saveButton);
+  expect(screen.getByRole("alert")).toHaveTextContent("작업일의 연도, 월, 일을 모두 입력해 주세요.");
+  expect(current().preparationWorkLogs).toHaveLength(0);
+
+  fireEvent.change(dateInput, { target: { value: "2026-10-10" } });
+  fireEvent.click(saveButton);
+  expect(await screen.findByText("2026-10-10 준비작업을 저장했습니다.")).toHaveAttribute("role", "status");
+  expect(current().preparationWorkLogs?.[0]).toMatchObject({ workDate: "2026-10-10", workType: "방제(토양 수작업벌레잡기)" });
+  expect(current().photos).toHaveLength(0);
 });
 
 it("같은 날 여러 편입이 있어도 준비 이력을 틀별로 연결하고 관리표에서 한 번씩만 표시한다", async () => {
