@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import Layout from "../components/layout/Layout";
 import type { WorkLog } from "../domain/entities/models";
 import { createInitialData } from "../domain/services/seedData";
+import { WORK_TYPE_OPTIONS } from "../domain/services/workTypes";
 import ScheduleWorkPage from "../pages/ScheduleWorkPage/ScheduleWorkPage";
 import { useGardenStore } from "../stores/gardenStore";
 
@@ -19,7 +20,8 @@ beforeEach(() => {
     work("second", "2026-10-10", "로터리, 멀칭", "오전 경운", "one-batch"),
     work("third", "2026-10-20", "방제(토양 벌레잡기)", "수작업 완료"),
     work("fourth", "2026-10-21", "경운(로터리 포함)", "기간 밖 기록"),
-    work("fifth", "2026-10-11", "물주기", "고르지 않은 종류")
+    work("fifth", "2026-10-11", "물주기", "고르지 않은 종류"),
+    work("sixth", "2026-10-12", "강풍피해, 침수피해", "이전에 직접 기록한 내용")
   ];
   useGardenStore.setState({ data, loading: false, loadError: null, notice: null });
 });
@@ -43,9 +45,14 @@ it("날짜와 작업 종류로 검색하고 묶음 작업을 한 건으로 보�
   expect(screen.getByRole("alert")).toHaveTextContent("종료일은 시작일과 같거나 그 이후여야 합니다.");
 
   start.value = "2026-10-10";
-  fireEvent.click(screen.getByText("작업 종류 · 전체"));
+  const typeSelector = screen.getByText("작업종류선택", { exact: true });
+  fireEvent.click(typeSelector);
+  expect(screen.getAllByRole("checkbox").map((checkbox) => checkbox.closest("label")?.textContent)).toEqual(WORK_TYPE_OPTIONS);
+  expect(screen.queryByRole("checkbox", { name: "강풍피해" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: "침수피해" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: "경운(로터리 포함)" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "방제(토양 수작업벌레잡기)" }));
+  expect(typeSelector).toHaveTextContent(/^작업종류선택$/);
   const search = screen.getByRole("button", { name: "검색" });
   fireEvent.click(search);
   const dialog = within(screen.getByRole("dialog", { name: "작업 검색 결과" }));
@@ -57,7 +64,9 @@ it("날짜와 작업 종류로 검색하고 묶음 작업을 한 건으로 보�
 
   fireEvent.click(dialog.getByRole("button", { name: "끄기" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "선택 해제" }));
   fireEvent.click(search);
+  expect(within(screen.getByRole("dialog")).getByText("이전에 직접 기록한 내용")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "홈" }));
   expect(screen.getByRole("heading", { name: "테스트 홈" })).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

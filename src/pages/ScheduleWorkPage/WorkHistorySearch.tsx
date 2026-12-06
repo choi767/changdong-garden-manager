@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { WorkLog } from "../../domain/entities/models";
 import { preparationDate } from "../../domain/services/preparationWork";
-import { WORK_TYPE_OPTIONS } from "../../domain/services/workTypes";
 import WorkTypeOptions from "../../components/common/WorkTypeOptions";
 
 const workTypeAliases: Record<string, string> = {
@@ -32,10 +31,6 @@ export default function WorkHistorySearch({ logs, renderTarget, renderPlant }: {
   const [error, setError] = useState("");
   const searchButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const options = useMemo(() => [
-    ...WORK_TYPE_OPTIONS,
-    ...[...new Set(logs.flatMap(workTypesOf))].filter((type) => !WORK_TYPE_OPTIONS.includes(type)).sort((a, b) => a.localeCompare(b, "ko"))
-  ], [logs]);
 
   function closeResults() {
     setQuery(null);
@@ -88,8 +83,8 @@ export default function WorkHistorySearch({ logs, renderTarget, renderPlant }: {
         <label>종료일 <input type="date" name="end" defaultValue={today} required /></label>
       </div>
       <details className="work-type-fieldset work-search-types">
-        <summary>작업 종류 · {selected.length ? `${selected.length}개 선택` : "전체"}</summary>
-        <WorkTypeOptions options={options} selected={selected} onChange={setSelected} />
+        <summary>작업종류선택</summary>
+        <WorkTypeOptions selected={selected} onChange={setSelected} />
         {selected.length > 0 && <button className="secondary-button compact-action" type="button" onClick={() => setSelected([])}>선택 해제</button>}
       </details>
       {error && <p className="form-error" role="alert">{error}</p>}
