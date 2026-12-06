@@ -44,13 +44,14 @@ export class SupabaseGardenRepository implements GardenRepository {
     this.images = new CloudImages(client, this.snapshotId);
   }
 
-  async load(onPreview?: (data: AppData) => void): Promise<AppData> {
+  async load(onPreview?: (data: AppData) => void, cachedData?: AppData): Promise<AppData> {
     const row = await this.loadRow();
     if (row) {
-      onPreview?.(this.images.preview(row.data));
-      const data = await this.images.loadWithDeadline(row.data);
+      const showPreview = () => onPreview?.(this.images.preview(row.data));
+      if (!cachedData) showPreview();
+      const data = await this.images.loadWithDeadline(row.data, cachedData, showPreview);
       // A concurrent save or realtime update may have advanced the confirmed snapshot.
-      if (row.revision < (this.revision ?? 0)) return this.load(onPreview);
+      if (row.revision < (this.revision ?? 0)) return this.load(onPreview, data);
       this.revision = row.revision;
       this.baseline = structuredClone(row.data);
       return data;

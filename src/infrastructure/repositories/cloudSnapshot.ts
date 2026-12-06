@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppData } from "../../domain/entities/models";
 import { blobToDataUrl, dataUrlToBlob, type SerializedAppData } from "./appDataSerialization";
 import { withTimeout } from "../../utils/withTimeout";
+import { getPlantImages } from "../../domain/services/photoRules";
 
 export const PHOTO_BUCKET = "garden-images";
 const PHOTO_REQUEST_TIMEOUT_MS = 20_000;
@@ -53,13 +54,57 @@ export class CloudImages {
 
   constructor(private readonly client: SupabaseClient, private readonly snapshotId: string) {}
 
+  private async pathForBlob(blob: Blob): Promise<string> {
+    const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${encodeURIComponent(this.snapshotId)}/${hash}`;
+  }
+
+  private remember(path: string, blob: Blob): void {
+    this.paths.set(blob, path);
+    this.blobs.set(path, blob);
+  }
+
+  private async restoreCachedImages(snapshot: CloudSnapshot, cached: AppData, signal: AbortSignal): Promise<boolean> {
+    const missing = new Set<string>();
+    const include = (path: string | null | undefined) => { if (path && !this.blobs.has(path)) missing.add(path); };
+    for (const photo of [...snapshot.photos, ...snapshot.backgroundImages]) {
+      include(photo.imagePath);
+      include(photo.thumbnailPath);
+    }
+    for (const plant of snapshot.plants) {
+      include(plant.imagePath);
+      plant.additionalImages?.forEach((photo) => include(photo.imagePath));
+    }
+    if (!missing.size) return true;
+
+    const candidates = new Set<Blob | string>();
+    for (const photo of [...cached.photos, ...cached.backgroundImages]) {
+      if (photo.imageBlob?.size) candidates.add(photo.imageBlob);
+      if (photo.thumbnailBlob?.size) candidates.add(photo.thumbnailBlob);
+    }
+    for (const plant of cached.plants) {
+      for (const photo of getPlantImages(plant)) candidates.add(photo.imageDataUrl);
+    }
+    await mapImages([...candidates], async (candidate) => {
+      if (signal.aborted || !missing.size) return;
+      try {
+        const blob = typeof candidate === "string" ? dataUrlToBlob(candidate) : candidate;
+        if (!blob?.size) return;
+        const path = this.paths.get(blob) ?? await this.pathForBlob(blob);
+        if (missing.delete(path)) this.remember(path, blob);
+      } catch {
+        // A cache entry that cannot be verified can still be downloaded normally.
+      }
+    });
+    return missing.size === 0;
+  }
+
   private async upload(blob: Blob | null): Promise<string | null> {
     if (!blob) return null;
     const known = this.paths.get(blob);
     if (known) return known;
-    const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
-    const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const path = `${encodeURIComponent(this.snapshotId)}/${hash}`;
+    const path = await this.pathForBlob(blob);
     if (!this.blobs.has(path)) {
       const { error } = await this.client.storage.from(PHOTO_BUCKET).upload(path, blob, {
         contentType: blob.type || "application/octet-stream", upsert: false
@@ -69,8 +114,7 @@ export class CloudImages {
         throw new Error(`사진을 저장하지 못했습니다: ${error.message}`);
       }
     }
-    this.paths.set(blob, path);
-    this.blobs.set(path, blob);
+    this.remember(path, blob);
     return path;
   }
 
@@ -81,8 +125,7 @@ export class CloudImages {
     const { data, error } = await withTimeout(this.client.storage.from(PHOTO_BUCKET).download(path, {}, { signal }),
       PHOTO_REQUEST_TIMEOUT_MS, PHOTO_TIMEOUT_MESSAGE);
     if (error || !data) throw new Error(`사진을 불러오지 못했습니다: ${error?.message ?? path}`);
-    this.paths.set(data, path);
-    this.blobs.set(path, data);
+    this.remember(path, data);
     return data;
   }
 
@@ -161,10 +204,18 @@ export class CloudImages {
     };
   }
 
-  async loadWithDeadline(snapshot: CloudSnapshot): Promise<AppData> {
+  async loadWithDeadline(snapshot: CloudSnapshot, cachedData?: AppData, onImagesMissing?: () => void): Promise<AppData> {
     const controller = new AbortController();
+    const signal = controller.signal;
+    const load = async () => {
+      if (cachedData && !cachedData.photosPending && !await this.restoreCachedImages(snapshot, cachedData, signal)) {
+        signal.throwIfAborted();
+        onImagesMissing?.();
+      }
+      return this.deserialize(snapshot, signal);
+    };
     try {
-      return await withTimeout(this.deserialize(snapshot, controller.signal), PHOTO_BATCH_TIMEOUT_MS, PHOTO_TIMEOUT_MESSAGE);
+      return await withTimeout(load(), PHOTO_BATCH_TIMEOUT_MS, PHOTO_TIMEOUT_MESSAGE);
     } finally {
       controller.abort();
     }

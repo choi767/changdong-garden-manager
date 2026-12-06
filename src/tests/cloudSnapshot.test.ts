@@ -65,6 +65,28 @@ describe("incremental cloud storage", () => {
     expect(restored.photos[0].imageBlob).toBe(restored.photos[1].imageBlob);
     expect(download).toHaveBeenCalledTimes(2);
   });
+  it("reuses previously saved photo bytes after restarting and fetches only a changed image", async () => {
+    const cached = createInitialData();
+    addPhoto(cached, "photo", 1);
+    const oldSession = setupStorage();
+    const snapshot = await oldSession.images.serialize(cached);
+
+    const newSession = setupStorage();
+    const showPreview = vi.fn();
+    const restored = await newSession.images.loadWithDeadline(snapshot, cached, showPreview);
+    expect(restored.photos[0].imageBlob).toBe(cached.photos[0].imageBlob);
+    expect(newSession.download).not.toHaveBeenCalled();
+    expect(showPreview).not.toHaveBeenCalled();
+
+    const latest = structuredClone(snapshot);
+    latest.photos[0].imagePath = "changdong-main/04";
+    const afterAnotherReload = setupStorage();
+    const updated = await afterAnotherReload.images.loadWithDeadline(latest, cached, showPreview);
+    expect(afterAnotherReload.download).toHaveBeenCalledTimes(1);
+    expect(afterAnotherReload.download).toHaveBeenCalledWith("changdong-main/04", {}, { signal: expect.any(AbortSignal) });
+    expect(updated.photos[0].thumbnailBlob).toBe(cached.photos[0].thumbnailBlob);
+    expect(showPreview).toHaveBeenCalledOnce();
+  });
   it("stores all three plant photos outside the database and includes real bytes in backups", async () => {
     const NativeBlob = Blob;
     vi.stubGlobal("Blob", class extends NativeBlob {

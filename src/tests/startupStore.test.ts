@@ -17,6 +17,13 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("startup data recovery", () => {
+  it("passes the last complete IndexedDB snapshot to the cloud loader for photo reuse", async () => {
+    const cached = createInitialData();
+    mocks.read.mockResolvedValue(cached);
+    mocks.load.mockResolvedValue(createInitialData());
+    await useGardenStore.getState().load();
+    expect(mocks.load).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ beds: cached.beds }));
+  });
   it("continues to the cloud when the phone cache never responds and combines concurrent loads", async () => {
     mocks.read.mockImplementation(() => new Promise(() => {}));
     mocks.load.mockResolvedValue(createInitialData());
