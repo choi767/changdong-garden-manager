@@ -93,6 +93,7 @@ export function createInitialData(): AppData {
     managementSheets: [],
     sheetPlants: [],
     workLogs: [],
+    preparationWorkLogs: [],
     harvestRecords: [],
     photos: [],
     scheduleReminders: [],

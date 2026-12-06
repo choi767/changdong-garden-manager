@@ -8,6 +8,7 @@ import { getSupabaseClient } from "../supabaseClient";
 import { createBackupPayload, deserializeAppData, parseBackupPayload, serializeAppData } from "./appDataSerialization";
 import type { SupabaseRepositoryConfig } from "./repositoryConfig";
 import { CloudImages, diffSnapshots, type CloudSnapshot } from "./cloudSnapshot";
+import { withTimeout } from "../../utils/withTimeout";
 
 interface SnapshotRow {
   id: string;
@@ -43,10 +44,13 @@ export class SupabaseGardenRepository implements GardenRepository {
     this.images = new CloudImages(client, this.snapshotId);
   }
 
-  async load(): Promise<AppData> {
+  async load(onPreview?: (data: AppData) => void): Promise<AppData> {
     const row = await this.loadRow();
     if (row) {
-      const data = await this.images.deserialize(row.data);
+      onPreview?.(this.images.preview(row.data));
+      const data = await this.images.loadWithDeadline(row.data);
+      // A concurrent save or realtime update may have advanced the confirmed snapshot.
+      if (row.revision < (this.revision ?? 0)) return this.load(onPreview);
       this.revision = row.revision;
       this.baseline = structuredClone(row.data);
       return data;
@@ -59,7 +63,7 @@ export class SupabaseGardenRepository implements GardenRepository {
       if (!(error instanceof CloudConflictError)) throw error;
     }
     // Another client may have initialized the same snapshot first.
-    return this.load();
+    return this.load(onPreview);
   }
 
   async save(data: AppData): Promise<void> {
@@ -145,7 +149,7 @@ export class SupabaseGardenRepository implements GardenRepository {
       // Realtime can omit large JSON fields; read the authoritative snapshot instead.
       const fresh = await this.loadRow();
       if (!fresh || fresh.revision <= (this.revision ?? 0)) return;
-      const data = await this.images.deserialize(fresh.data);
+      const data = await this.images.loadWithDeadline(fresh.data);
       if (fresh.revision <= (this.revision ?? 0)) return;
       if (this.activeSaves) {
         if (!this.remoteRow || fresh.revision > this.remoteRow.revision) this.remoteRow = fresh;
@@ -158,14 +162,20 @@ export class SupabaseGardenRepository implements GardenRepository {
   }
 
   private async loadRow(): Promise<SnapshotRow | null> {
-    const { data, error } = await this.client
+    const controller = new AbortController();
+    const query = this.client
       .from("garden_snapshots")
       .select("id,data,revision,updated_at")
-      .eq("id", this.snapshotId)
-      .maybeSingle();
+      .eq("id", this.snapshotId);
+    try {
+      const { data, error } = await withTimeout(query.abortSignal(controller.signal).maybeSingle(), 15000,
+        "서버 연결 시간이 초과되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
 
-    if (error) throw new Error(`Supabase 데이터를 불러오지 못했습니다: ${error.message}`);
-    return data as SnapshotRow | null;
+      if (error) throw new Error(`Supabase 데이터를 불러오지 못했습니다: ${error.message}`);
+      return data as SnapshotRow | null;
+    } finally {
+      controller.abort();
+    }
   }
 
   private async loadLocalBootstrapData(): Promise<AppData> {

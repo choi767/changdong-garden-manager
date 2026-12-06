@@ -102,6 +102,7 @@ async function loadEmbeddedBackupPayload(): Promise<EmbeddedBackupPayload | unde
 }
 
 export async function writeSnapshot(data: AppData): Promise<void> {
+  if (data.photosPending) return;
   const db = await openGardenDb();
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");

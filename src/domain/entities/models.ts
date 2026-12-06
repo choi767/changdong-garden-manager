@@ -131,6 +131,15 @@ export interface WorkLog {
   updatedAt: string;
 }
 
+export interface PreparationWorkLog {
+  id: string;
+  workDate: string;
+  workType: string;
+  content: string;
+  targets: { bedId: string; membershipId: string | null }[];
+  createdAt: string;
+}
+
 export interface HarvestRecord {
   id: string;
   managementSheetId: string;
@@ -147,9 +156,9 @@ export interface HarvestRecord {
 export interface Photo {
   id: string;
   albumId?: string;
-  managementSheetId: string;
+  managementSheetId: string | null;
   managementSheetPlantId: string | null;
-  recordType: "WORK" | "OBSERVATION" | "PEST" | "HARVEST" | null;
+  recordType: "WORK" | "OBSERVATION" | "PEST" | "HARVEST" | "PREPARATION" | null;
   recordId: string | null;
   imageBlob: Blob;
   thumbnailBlob: Blob;
@@ -254,6 +263,8 @@ export interface BackgroundImage {
 }
 
 export interface AppData {
+  /** Transient preview: photos are incomplete and this snapshot must never be saved/exported. */
+  photosPending?: boolean;
   zones: Zone[];
   beds: Bed[];
   managementGroups: ManagementGroup[];
@@ -262,6 +273,7 @@ export interface AppData {
   managementSheets: ManagementSheet[];
   sheetPlants: ManagementSheetPlant[];
   workLogs: WorkLog[];
+  preparationWorkLogs?: PreparationWorkLog[];
   harvestRecords: HarvestRecord[];
   photos: Photo[];
   scheduleReminders: ScheduleReminder[];

@@ -1,6 +1,7 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { getNextGroupNumber } from "../../domain/services/groupRules";
+import { bedStatusLabel } from "../../domain/enums/status";
+import { getNextGroupNumber, isBedAvailable } from "../../domain/services/groupRules";
 import { useGardenStore } from "../../stores/gardenStore";
 import { zone6MapLayout } from "../../domain/services/zone6";
 
@@ -173,11 +174,6 @@ export default function CreateManagementGroupPage() {
     setSelectedBedIds([bed.id]);
   }, [data, preselectedBedId]);
 
-  const fallowBeds = useMemo(
-    () => data?.beds.filter((bed) => bed.zoneId === zoneId && bed.status === "FALLOW" && bed.isActive) ?? [],
-    [data, zoneId]
-  );
-
   if (!data) return null;
   const zone = data.zones.find((item) => item.id === zoneId);
   const nextNumber = zone ? getNextGroupNumber(data.managementGroups, zone.id) : 1;
@@ -239,12 +235,13 @@ export default function CreateManagementGroupPage() {
         <div className="create-map-section">
           <div className="card-title-row">
             <div>
-              <h2 className="create-map-title">지도에서 휴경 틀 선택</h2>
+              <h2 className="create-map-title">지도에서 휴경·준비중 틀 선택</h2>
               <small>{selectedBedIds.length}개 틀 선택</small>
             </div>
             <div className="zone-map-legend">
-              <span><i className="legend-box fallow" />선택 가능</span>
-              <span><i className="legend-box active" />경작중</span>
+              <span><i className="legend-box fallow" />{bedStatusLabel.FALLOW}</span>
+              <span><i className="legend-box preparing" />{bedStatusLabel.PREPARING}</span>
+              <span><i className="legend-box active" />{bedStatusLabel.ACTIVE}</span>
               <span><i className="legend-box selected" />선택됨</span>
             </div>
           </div>
@@ -260,13 +257,13 @@ export default function CreateManagementGroupPage() {
                   const position = mapPositionFor(zone.zoneNumber, label, zoneLayout?.[label] ?? fallbackMapPosition(bed.bedNumber, zone.zoneNumber));
                   const shapePath = zone.zoneNumber === 2 ? zone2ShapePaths[label] : undefined;
                   const isZone2Sector = zone.zoneNumber === 2 && label.startsWith("43-");
-                  const isSelectable = fallowBeds.some((item) => item.id === bed.id);
+                  const isSelectable = isBedAvailable(bed);
                   const isSelected = selectedBedIds.includes(bed.id);
                   return (
                     <button
                       key={bed.id}
                       type="button"
-                      className={`bed-overlay zone-bed-overlay ${shapePath ? `zone-bed-shape zone-bed-shape-${label}` : ""} ${isZone2Sector ? `zone-bed-sector zone-bed-sector-${label.slice(-1)}` : ""} ${zone.zoneNumber === 2 && label === "24" ? "zone-bed-wide-center" : ""} ${zone.zoneNumber === 2 && label === "43" ? "zone-bed-round" : ""} ${isSelectable ? "fallow" : "active"} ${isSelected ? "selected" : ""}`}
+                      className={`bed-overlay zone-bed-overlay ${shapePath ? `zone-bed-shape zone-bed-shape-${label}` : ""} ${isZone2Sector ? `zone-bed-sector zone-bed-sector-${label.slice(-1)}` : ""} ${zone.zoneNumber === 2 && label === "24" ? "zone-bed-wide-center" : ""} ${zone.zoneNumber === 2 && label === "43" ? "zone-bed-round" : ""} ${bed.status.toLowerCase()} ${isSelected ? "selected" : ""}`}
                       style={{
                         left: `${position.left}%`,
                         top: `${position.top}%`,
@@ -274,7 +271,7 @@ export default function CreateManagementGroupPage() {
                         height: `${position.height}%`,
                         zIndex: zone.zoneNumber === 2 && label === "43" ? 6 : zone.zoneNumber === 2 && label.startsWith("43-") ? 5 : Math.min(bed.zIndex, 50)
                       }}
-                      title={`${bed.displayCode} ${isSelectable ? "선택 가능" : "경작중"}`}
+                      title={`${bed.displayCode} ${bedStatusLabel[bed.status]}${bed.isActive ? "" : " (비활성)"}`}
                       onClick={() => isSelectable && toggleBed(bed.id)}
                       disabled={!isSelectable}
                     >
@@ -290,7 +287,7 @@ export default function CreateManagementGroupPage() {
               </div>
             </article>
           )}
-          {fallowBeds.length === 0 && <p className="empty-text">이 Zone에는 선택 가능한 휴경 틀이 없습니다.</p>}
+          {!zoneBeds.some(isBedAvailable) && <p className="empty-text">이 Zone에는 선택 가능한 틀이 없습니다.</p>}
         </div>
         {error && <p className="form-error">{error}</p>}
         <button className="primary-button wide" type="submit" disabled={selectedBedIds.length === 0}>관리그룹 및 관리표 생성</button>

@@ -1,7 +1,8 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const APP_VERSION = "V1.4";
+const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const APP_VERSION = `V${version}`;
 const projectRoot = process.cwd();
 const distDir = path.join(projectRoot, "dist");
 const packageDir = path.join(projectRoot, "mobile-package");

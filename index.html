@@ -14,6 +14,32 @@
     <title>창동 틀밭관리 프로그램 V2.2</title>
   </head>
   <body>
+    <div id="startup-fallback" role="status" style="padding:72px 24px;text-align:center;color:#173c2a;font-family:sans-serif">
+      <h1 style="font-size:24px">창동 틀밭관리</h1>
+      <p id="startup-message">앱을 시작하는 중입니다.</p>
+      <button id="startup-retry" type="button" hidden style="padding:12px 24px">다시 시도</button>
+    </div>
+    <script>
+      (function () {
+        var fallback = document.getElementById('startup-fallback');
+        var retry = document.getElementById('startup-retry');
+        function failed(message) {
+          if (fallback.hidden) return;
+          document.getElementById('startup-message').textContent = '앱을 시작하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+          retry.hidden = false;
+          try { localStorage.setItem('garden-last-startup-error', JSON.stringify({ at: new Date().toISOString(), message: message })); } catch (_) {}
+        }
+        var timer = setTimeout(function () { failed('Startup timed out'); }, 20000);
+        window.addEventListener('garden-screen-ready', function () { clearTimeout(timer); fallback.hidden = true; }, { once: true });
+        window.addEventListener('error', function (event) { failed(event.message || 'App file failed to load'); }, true);
+        window.addEventListener('unhandledrejection', function (event) { failed(String(event.reason)); });
+        retry.onclick = function () {
+          var url = new URL(location.href);
+          url.searchParams.set('app-retry', Date.now().toString());
+          location.replace(url.toString());
+        };
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

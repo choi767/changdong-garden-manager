@@ -212,11 +212,16 @@ export default function SettingsPage() {
     if (!data) return [];
     return [...data.zones]
       .sort((a, b) => a.zoneNumber - b.zoneNumber)
-      .map((zone) => ({
-        zone,
-        bedCount: data.beds.filter((bed) => bed.zoneId === zone.id).length,
-        activeBedCount: data.beds.filter((bed) => bed.zoneId === zone.id && bed.status === "ACTIVE").length
-      }));
+      .map((zone) => {
+        const beds = data.beds.filter((bed) => bed.zoneId === zone.id);
+        return {
+          zone,
+          bedCount: beds.length,
+          activeBedCount: beds.filter((bed) => bed.status === "ACTIVE").length,
+          preparingBedCount: beds.filter((bed) => bed.status === "PREPARING").length,
+          fallowBedCount: beds.filter((bed) => bed.status === "FALLOW").length
+        };
+      });
   }, [data]);
 
   if (!data) return null;
@@ -261,18 +266,22 @@ export default function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `changdong-garden-v2.6.0-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `changdong-garden-v2.7.0-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
   function onExportPlantsExcel() {
+    if (appData.photosPending) {
+      setError("사진을 모두 불러온 뒤 식물DB를 백업해 주세요.");
+      return;
+    }
     const csv = exportPlantsCsv(appData.plants);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `changdong-plant-db-v2.6.0-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `changdong-plant-db-v2.7.0-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -380,7 +389,7 @@ export default function SettingsPage() {
           <div className="timeline compact-list">
             {zoneRows.map((row) => (
               <p key={row.zone.id}>
-                Zone {row.zone.zoneNumber}: 전체 {row.bedCount}개 · 경작중 {row.activeBedCount}개 · 휴경 {row.bedCount - row.activeBedCount}개
+                Zone {row.zone.zoneNumber}: 전체 {row.bedCount}개 · 재배중 {row.activeBedCount}개 · 준비중 {row.preparingBedCount}개 · 휴경 {row.fallowBedCount}개
               </p>
             ))}
           </div>

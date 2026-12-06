@@ -37,7 +37,8 @@ export default function PhotoAttachmentButton({ target }: { target: PhotoTarget 
       const record = target.recordType === "WORK" ? data?.workLogs.find((item) => item.id === target.recordId)
         : target.recordType === "OBSERVATION" ? data?.observationMemos.find((item) => item.id === target.recordId)
         : target.recordType === "PEST" ? data?.pestRecords.find((item) => item.id === target.recordId)
-        : target.recordType === "HARVEST" ? data?.harvestRecords.find((item) => item.id === target.recordId) : undefined;
+        : target.recordType === "HARVEST" ? data?.harvestRecords.find((item) => item.id === target.recordId)
+        : target.recordType === "PREPARATION" ? data?.preparationWorkLogs?.find((item) => item.id === target.recordId) : undefined;
       const date = record && ("workDate" in record ? record.workDate : "observedDate" in record ? record.observedDate : "detectedDate" in record ? record.detectedDate : record.harvestDate);
       const prepared = await prepareRecordPhotos(files, { photoDate: date || photos[0]?.photoDate || todayIsoDate(), description: photos[0]?.description ?? "" });
       await appendRecordPhotos(target, prepared);

@@ -1,7 +1,7 @@
 import type { AppData, BackgroundImage, Photo } from "../../domain/entities/models";
 
 export const BACKUP_SCHEMA_VERSION = 1;
-export const APP_VERSION = "2.6.0";
+export const APP_VERSION = "2.7.0";
 
 export type SerializedPhoto = Omit<Photo, "imageBlob" | "thumbnailBlob"> & {
   imageBlobDataUrl: string;
@@ -49,6 +49,7 @@ export function dataUrlToBlob(dataUrl: string | null): Blob | null {
 }
 
 export async function serializeAppData(data: AppData): Promise<SerializedAppData> {
+  if (data.photosPending) throw new Error("사진을 모두 불러온 뒤 백업해 주세요.");
   return {
     ...data,
     photos: await Promise.all(data.photos.map(async ({ imageBlob, thumbnailBlob, ...photo }) => ({
@@ -67,6 +68,7 @@ export async function serializeAppData(data: AppData): Promise<SerializedAppData
 export function deserializeAppData(data: SerializedAppData): AppData {
   return {
     ...data,
+    preparationWorkLogs: data.preparationWorkLogs ?? [],
     photos: data.photos.map(({ imageBlobDataUrl, thumbnailBlobDataUrl, ...photo }) => ({
       ...photo,
       imageBlob: dataUrlToBlob(imageBlobDataUrl) ?? new Blob(),

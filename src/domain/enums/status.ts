@@ -1,4 +1,4 @@
-export type BedStatus = "FALLOW" | "ACTIVE";
+export type BedStatus = "FALLOW" | "PREPARING" | "ACTIVE";
 export type GroupStatus = "ACTIVE" | "CLOSED";
 export type SheetStatus = "ACTIVE" | "CLOSED";
 export type Sunlight = "FULL" | "PARTIAL" | "SHADE" | "UNKNOWN";
@@ -7,7 +7,8 @@ export type CultivationStatus = "PLANNED" | "GROWING" | "HARVESTED" | "STOPPED";
 
 export const bedStatusLabel: Record<BedStatus, string> = {
   FALLOW: "휴경",
-  ACTIVE: "경작중"
+  PREPARING: "준비중",
+  ACTIVE: "재배중"
 };
 
 export const groupStatusLabel: Record<GroupStatus, string> = {

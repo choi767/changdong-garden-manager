@@ -1,17 +1,37 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import StatusPill from "../../components/common/StatusPill";
+import { BedPreparationWork } from "../../components/preparation/PreparationWork";
+import { isBedAvailable } from "../../domain/services/groupRules";
 import { getActiveGroupForBedId } from "../../domain/services/selectors";
 import { useGardenStore } from "../../stores/gardenStore";
 
 export default function BedDetailPage() {
   const { bedId } = useParams();
   const data = useGardenStore((state) => state.data);
+  const setBedPreparation = useGardenStore((state) => state.setBedPreparation);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   if (!data) return null;
   const bed = data.beds.find((item) => item.id === bedId);
   if (!bed) return <div className="page"><p>존재하지 않는 틀입니다.</p></div>;
   const group = getActiveGroupForBedId(data, bed.id);
   const histories = data.statusHistories.filter((history) => history.targetType === "BED" && history.targetId === bed.id);
   const pastMemberships = data.memberships.filter((item) => item.bedId === bed.id && !item.isCurrent);
+  const canManage = !group && isBedAvailable(bed);
+  const isPreparing = bed.status === "PREPARING";
+
+  async function changePreparation(id: string) {
+    setSaving(true);
+    setError("");
+    try {
+      await setBedPreparation(id, !isPreparing);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "틀 상태를 변경하지 못했습니다.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <div className="page narrow">
@@ -20,7 +40,7 @@ export default function BedDetailPage() {
           <p className="eyebrow">틀 상세</p>
           <h1>{bed.displayCode}</h1>
         </div>
-        <StatusPill status={bed.status} />
+        <StatusPill kind="bed" status={bed.status} />
       </header>
 
       <section className="panel">
@@ -30,8 +50,19 @@ export default function BedDetailPage() {
           <dt>현재 관리그룹</dt><dd>{group ? group.displayCode : "없음"}</dd>
           <dt>활성 여부</dt><dd>{bed.isActive ? "활성" : "비활성"}</dd>
         </dl>
-        {!group && <Link className="primary-button" to={`/groups/new?bedId=${bed.id}`}>이 틀로 관리 시작</Link>}
+        {canManage && (
+          <div className="bed-status-actions">
+            <button type="button" className="secondary-button" disabled={saving || data.photosPending} onClick={() => void changePreparation(bed.id)}>
+              {isPreparing ? "휴경으로 변경" : "준비중으로 변경"}
+            </button>
+            {isPreparing && <Link className="secondary-button" to={`/preparation?bedId=${encodeURIComponent(bed.id)}`}>준비작업 기록</Link>}
+            <Link className="primary-button" to={`/groups/new?bedId=${bed.id}`}>재배 시작</Link>
+          </div>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
       </section>
+
+      <BedPreparationWork data={data} bedId={bed.id} />
 
       <section className="panel">
         <h2>과거 소속 관리그룹</h2>

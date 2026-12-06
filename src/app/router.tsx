@@ -14,6 +14,7 @@ import PhotoOverviewPage from "../pages/PhotoOverviewPage/PhotoOverviewPage";
 import EvaluationOverviewPage from "../pages/EvaluationOverviewPage/EvaluationOverviewPage";
 import HistoryPage from "../pages/HistoryPage/HistoryPage";
 import SettingsPage from "../pages/SettingsPage/SettingsPage";
+import PreparationWorkPage from "../pages/PreparationWorkPage/PreparationWorkPage";
 
 const routes = [
   {
@@ -22,6 +23,7 @@ const routes = [
     children: [
       { index: true, element: <HomePage /> },
       { path: "beds/:bedId", element: <BedDetailPage /> },
+      { path: "preparation", element: <PreparationWorkPage /> },
       { path: "groups/new", element: <CreateManagementGroupPage /> },
       { path: "groups", element: <ManagementGroupsPage /> },
       { path: "sheets/:sheetId", element: <ManagementSheetPage /> },

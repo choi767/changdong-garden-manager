@@ -1,5 +1,5 @@
 import { FormEvent, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import StatusPill from "../../components/common/StatusPill";
 import { bedStatusLabel } from "../../domain/enums/status";
 import { getActiveGroupForBedId, getBedLabelList, getCurrentBedsForGroup, getGroupSheet, getSheetPlants, makeSheetPlantDisplayNameMap } from "../../domain/services/selectors";
@@ -257,35 +257,38 @@ export default function HomePage() {
           <p className="home-welcome">정원에 오신 느낌으로...</p>
           <h1>틀밭 농장 관리</h1>
           <p className="home-subtitle">당신의 경작틀, 식물과 작업내용을 관리합니다</p>
-          <p className="home-version">틀밭관리 v2.6.0</p>
+          <p className="home-version">틀밭관리 v2.7.0</p>
         </header>
 
-        <form className="home-find-form" onSubmit={(event) => void onFindGroup(event)}>
-          <label>
-            <input
-              type="number"
-              min="1"
-              inputMode="numeric"
-              value={searchZone}
-              onChange={(event) => setSearchZone(event.target.value)}
-              aria-label="존번호"
-              placeholder="존"
-            />
-          </label>
-          <label>
-            <input
-              type="number"
-              min="1"
-              inputMode="numeric"
-              value={searchGroup}
-              onChange={(event) => setSearchGroup(event.target.value)}
-              aria-label="그룹번호"
-              placeholder="그룹"
-            />
-          </label>
-          <button type="submit" className="primary-button">찾기</button>
+        <div className="home-map-actions">
+          <form className="home-find-form" onSubmit={(event) => void onFindGroup(event)}>
+            <label>
+              <input
+                type="number"
+                min="1"
+                inputMode="numeric"
+                value={searchZone}
+                onChange={(event) => setSearchZone(event.target.value)}
+                aria-label="존번호"
+                placeholder="존"
+              />
+            </label>
+            <label>
+              <input
+                type="number"
+                min="1"
+                inputMode="numeric"
+                value={searchGroup}
+                onChange={(event) => setSearchGroup(event.target.value)}
+                aria-label="그룹번호"
+                placeholder="그룹"
+              />
+            </label>
+            <button type="submit" className="primary-button">찾기</button>
+          </form>
+          <Link className="secondary-button compact-action" to="/preparation">준비작업 기록</Link>
           {searchMessage && <p className="home-find-message">{searchMessage}</p>}
-        </form>
+        </div>
       </div>
 
       <div className="home-scroll-area">
@@ -303,8 +306,10 @@ export default function HomePage() {
                     <div className="zone-map-heading">
                       <h3 className={zone.zoneNumber === 4 ? "zone-training-title" : ""}>Zone {zone.zoneNumber}{zone.zoneNumber === 6 ? " (염호리)" : ""}</h3>
                       <div className="zone-map-legend" aria-label="범례">
-                        <span><i className="legend-box active" />경작</span>
-                        <span><i className="legend-box fallow" />휴경</span>
+                        <span><i className="legend-box fallow" />{bedStatusLabel.FALLOW}</span>
+                        <span><i className="legend-box preparing" />{bedStatusLabel.PREPARING}</span>
+                        <span><i className="legend-box active" />{bedStatusLabel.ACTIVE}</span>
+                        <span><i className="legend-box selected" />같은 그룹</span>
                       </div>
                     </div>
                     {zone.zoneNumber === 4 && <p className="zone-training-note">연습용 구역입니다</p>}

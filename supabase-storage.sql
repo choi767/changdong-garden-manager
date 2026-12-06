@@ -25,7 +25,7 @@ declare
   v_change jsonb;
   v_rows jsonb;
   v_keys text[] := array['zones','beds','managementGroups','memberships','plants',
-    'managementSheets','sheetPlants','workLogs','harvestRecords','photos',
+    'managementSheets','sheetPlants','workLogs','preparationWorkLogs','harvestRecords','photos',
     'scheduleReminders','observationMemos','pestRecords','materialUsages',
     'sheetEvaluations','statusHistories','appSettings','backgroundImages'];
 begin

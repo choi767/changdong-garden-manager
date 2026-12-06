@@ -38,7 +38,7 @@ export default function PhotoOverviewPage() {
   const appData = data;
   const zones = appData.zones.filter((zone) => zone.isActive).sort((a, b) => a.zoneNumber - b.zoneNumber);
 
-  function sheetInfo(sheetId: string): { code: string; zoneId: string; sheetId: string } | null {
+  function sheetInfo(sheetId: string | null): { code: string; zoneId: string; sheetId: string } | null {
     const sheet = appData.managementSheets.find((item) => item.id === sheetId);
     if (!sheet) return null;
     const group = appData.managementGroups.find((item) => item.id === sheet.managementGroupId);

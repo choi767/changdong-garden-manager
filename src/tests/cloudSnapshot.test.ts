@@ -6,7 +6,7 @@ import { serializeAppData } from "../infrastructure/repositories/appDataSerializ
 import { harvestTestData } from "./fixtures/harvestData";
 import { getPlantImages, plantImageFields } from "../domain/services/photoRules";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function image(content: number): Blob {
   const blob = new Blob([new Uint8Array([content])], { type: "image/jpeg" });
@@ -30,6 +30,20 @@ function addPhoto(data: ReturnType<typeof createInitialData>, id: string, value:
 }
 
 describe("incremental cloud storage", () => {
+  it("limits the whole photo batch and aborts stalled downloads", async () => {
+    const { images, download } = setupStorage();
+    const data = createInitialData();
+    addPhoto(data, "photo", 1);
+    const snapshot = await serializeAppData(data) as CloudSnapshot;
+    vi.useFakeTimers();
+    snapshot.photos[0].imagePath = "main/stalled";
+    download.mockImplementation(() => new Promise(() => {}));
+    const loading = images.loadWithDeadline(snapshot);
+    const assertion = expect(loading).rejects.toThrow("시간이 초과");
+    await vi.advanceTimersByTimeAsync(20000);
+    await assertion;
+    expect((download.mock.calls as unknown as [string, object, { signal: AbortSignal }][])[0][2].signal.aborted).toBe(true);
+  });
   it("stores all three plant photos outside the database and includes real bytes in backups", async () => {
     const NativeBlob = Blob;
     vi.stubGlobal("Blob", class extends NativeBlob {

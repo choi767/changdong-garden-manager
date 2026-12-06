@@ -3,6 +3,7 @@ import { RouterProvider } from "react-router-dom";
 import LoginGate from "../components/auth/LoginGate";
 import { useGardenStore } from "../stores/gardenStore";
 import { router } from "./router";
+import { StartupPanel } from "../components/common/StartupPanel";
 
 const PULL_REFRESH_THRESHOLD = 78;
 const PULL_REFRESH_MAX = 112;
@@ -144,6 +145,8 @@ function UpdateBanner({ currentAsset, latestAsset }: { currentAsset: string; lat
 function AppContent() {
   const load = useGardenStore((state) => state.load);
   const loading = useGardenStore((state) => state.loading);
+  const data = useGardenStore((state) => state.data);
+  const loadError = useGardenStore((state) => state.loadError);
   const [latestAsset, setLatestAsset] = useState("");
   const currentAssetRef = useRef(getCurrentAppAsset());
 
@@ -195,8 +198,8 @@ function AppContent() {
     <>
       <PullToRefresh onRefresh={refreshAppData} disabled={loading} />
       {latestAsset && <UpdateBanner currentAsset={currentAssetRef.current} latestAsset={latestAsset} />}
-      {loading && <div className="loading-bar">데이터를 불러오는 중입니다.</div>}
-      <RouterProvider router={router} />
+      {loading && data && !data.photosPending && <div className="loading-bar">최신 데이터를 확인하는 중입니다.</div>}
+      {data ? <RouterProvider router={router} /> : <StartupPanel message={loadError || "데이터를 불러오는 중입니다."} onRetry={!loading && loadError ? () => void load() : undefined} />}
     </>
   );
 }

@@ -1,11 +1,12 @@
 ﻿import { FormEvent, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useRef } from "react";
 import { Calendar, ImagePlus, Sprout } from "lucide-react";
 import StatusPill from "../../components/common/StatusPill";
-import type { ManagementSheetPlant, Photo, PlantCategory, ScheduleReminder } from "../../domain/entities/models";
+import type { Bed, ManagementSheetPlant, Photo, PlantCategory, ScheduleReminder } from "../../domain/entities/models";
 import { cultivationStatusLabel, plantingMethodLabel, sunlightLabel, type CultivationStatus, type PlantingMethod } from "../../domain/enums/status";
-import { getBedLabelList, getCurrentBedsForGroup, getPastBedsForGroup, getSheetPlants, makeSheetPlantDisplayNameMap } from "../../domain/services/selectors";
+import { getCurrentBedsForGroup, getPastBedsForGroup, getSheetPlants, makeSheetPlantDisplayNameMap } from "../../domain/services/selectors";
+import { isBedAvailable } from "../../domain/services/groupRules";
 import { MAX_SHEET_PLANTS } from "../../domain/services/plantRules";
 import { todayIsoDate } from "../../utils/id";
 import { useGardenStore } from "../../stores/gardenStore";
@@ -13,11 +14,9 @@ import { formatRecordNote } from "../../utils/recordNotes";
 import PhotoAttachmentButton, { PendingPhotoList } from "../../components/common/PhotoAttachmentButton";
 import { prepareRecordPhotos, validatePhotoFiles } from "../../utils/recordPhotos";
 import RecordEditDialog, { type RecordEditTarget } from "../../components/common/RecordEditDialog";
+import { WORK_TYPE_OPTIONS } from "../../domain/services/workTypes";
+import { SheetPreparationWork } from "../../components/preparation/PreparationWork";
 
-const WORK_TYPE_OPTIONS = [
-  ...["가지치기", "두둑만들기", "로터리", "멀칭", "미생물", "물주기", "방제(살충제)", "방제(살균제)", "방제(토양 벌레잡기)", "방제(토양살충)", "방제(토양살균)", "비료(밭준비)", "비료(추비)", "비료(퇴비)", "솎아내기", "심기(묘종)", "심기(파종)", "잡초매트", "잡초제거", "제초제", "줄로묶어주기", "지지대 설치", "흙 보충"].sort((a, b) => a.localeCompare(b, "ko")),
-  "직접입력"
-];
 const PHOTO_MAX_SIDE = 1280;
 type WorkRepeatUnit = "NONE" | "DAYS" | "WEEKS";
 const plantCategoryLabel: Record<PlantCategory, string> = {
@@ -30,6 +29,14 @@ const PHOTO_ACCEPT = "image/*,.jpg,.jpeg,.png,.webp,.heic,.heif";
 type RecordPhotoKind = "work" | "observation" | "pest" | "harvest";
 type RecordPhotoType = NonNullable<Photo["recordType"]>;
 type SheetPlantFormInput = Pick<ManagementSheetPlant, "plantedDate" | "plantingMethod" | "expectedHarvestPeriod" | "finalHarvestDate" | "cultivationStatus" | "notes">;
+
+function BedDetailLinks({ beds }: { beds: Bed[] }) {
+  if (!beds.length) return <>없음</>;
+  const sorted = [...beds].sort((a, b) => a.displayCode.localeCompare(b.displayCode, "ko-KR", { numeric: true }));
+  return <>{sorted.map((bed, index) => <span key={bed.id}>
+    {index > 0 && ", "}<Link className="text-link" to={`/beds/${encodeURIComponent(bed.id)}`}>{bed.displayCode}</Link>
+  </span>)}</>;
+}
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
@@ -317,7 +324,7 @@ export default function ManagementSheetPage() {
     .map((item) => sheetPlantDisplayNames.get(item.id) ?? item.plant?.name)
     .filter((name): name is string => Boolean(name))
     .sort((a, b) => a.localeCompare(b, "ko-KR"));
-  const addableBeds = data.beds.filter((bed) => bed.zoneId === group.zoneId && bed.status === "FALLOW" && bed.isActive);
+  const addableBeds = data.beds.filter((bed) => bed.zoneId === group.zoneId && isBedAvailable(bed));
   const activePlants = [...data.plants].sort((a, b) => a.name.localeCompare(b.name, "ko-KR"));
   const filteredActivePlants = plantAddCategory
     ? activePlants.filter((plant) => (plant.category ?? "CROP") === plantAddCategory)
@@ -977,8 +984,8 @@ export default function ManagementSheetPage() {
           <h2>관리정보</h2>
           <dl className="info-grid">
             <dt>Zone</dt><dd>Zone {group.zoneNumber}</dd>
-            <dt>현재 포함 틀</dt><dd>{getBedLabelList(currentBeds)}</dd>
-            <dt>과거 포함 틀</dt><dd>{pastBeds.length ? getBedLabelList(pastBeds) : "없음"}</dd>
+            <dt>현재 포함 틀</dt><dd><BedDetailLinks beds={currentBeds} /></dd>
+            <dt>과거 포함 틀</dt><dd><BedDetailLinks beds={pastBeds} /></dd>
           </dl>
           <form id="management-basic-form" className="management-basic-form" onSubmit={onSaveManagementBasicInfo}>
             <label>
@@ -1016,6 +1023,8 @@ export default function ManagementSheetPage() {
           )}
         </article>
       </section>
+
+      <SheetPreparationWork key={group.id} data={data} groupId={group.id} />
 
       <section className="dashboard-grid">
         <article className="panel">
@@ -1506,7 +1515,7 @@ export default function ManagementSheetPage() {
                 <div className="selection-grid small">
                   {addableBeds.map((bed) => <button type="button" key={bed.id} className={`choice-tile ${selectedAddBeds.includes(bed.id) ? "selected" : ""}`} onClick={() => toggle(selectedAddBeds, setSelectedAddBeds, bed.id)}>{bed.displayCode}</button>)}
                 </div>
-                {addableBeds.length === 0 && <p className="empty-text">추가할 수 있는 휴경 틀이 없습니다.</p>}
+                {addableBeds.length === 0 && <p className="empty-text">추가할 수 있는 틀이 없습니다.</p>}
                 <button className="primary-button wide" type="submit">선택 틀 추가</button>
               </form>
             ) : (

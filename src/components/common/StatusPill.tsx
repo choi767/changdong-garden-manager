@@ -1,11 +1,9 @@
 import type { BedStatus, GroupStatus } from "../../domain/enums/status";
 import { bedStatusLabel, groupStatusLabel } from "../../domain/enums/status";
 
-interface Props {
-  status: BedStatus | GroupStatus;
-}
+type Props = { kind: "bed"; status: BedStatus } | { kind?: "group"; status: GroupStatus };
 
-export default function StatusPill({ status }: Props) {
-  const label = status === "FALLOW" || status === "ACTIVE" ? bedStatusLabel[status as BedStatus] ?? groupStatusLabel[status as GroupStatus] : status;
-  return <span className={`status-pill ${status.toLowerCase()}`}>{label}</span>;
+export default function StatusPill(props: Props) {
+  const label = props.kind === "bed" ? bedStatusLabel[props.status] : groupStatusLabel[props.status];
+  return <span className={`status-pill ${props.status.toLowerCase()}`}>{label}</span>;
 }

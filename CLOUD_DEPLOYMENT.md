@@ -21,7 +21,7 @@
 ## Supabase 설정
 
 1. Supabase에서 새 프로젝트를 만든다.
-2. SQL Editor에서 `supabase-schema.sql`을 실행하고 이어서 `supabase-storage.sql`을 실행한다. 기존 운영 서버에서는 새 SQL만 실행하면 된다. 서버 설정을 먼저 적용하고 V2.5 클라이언트를 배포한다.
+2. SQL Editor에서 `supabase-schema.sql`을 실행하고 이어서 `supabase-storage.sql`을 실행한다. 기존 운영 서버에는 V2.7.0 클라이언트를 배포하기 전에 최신 `supabase-storage.sql`을 다시 적용한다. 이 스크립트는 틀별 준비작업을 저장하도록 기존 함수의 허용 목록을 갱신한다.
 3. Authentication > Users에서 사용할 4명 계정을 만든다.
 4. Project Settings > API에서 Project URL과 anon public key를 확인한다.
 5. 로컬 테스트용으로 `.env`를 만들고 아래 값을 채운다.

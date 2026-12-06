@@ -1,17 +1,22 @@
-import { makeRecordPatch, type EditableRecordKind } from "../domain/services/recordEditing";
 import { create } from "zustand";
-import type { AppData, Bed, HarvestRecord, ManagementGroup, ManagementSheet, ManagementSheetPlant, MaterialUsage, ObservationMemo, PestRecord, Photo, Plant, PlantImage, ScheduleReminder, SheetEvaluation, StatusHistory, WorkLog } from "../domain/entities/models";
+import type { AppData, Bed, HarvestRecord, ManagementGroup, ManagementGroupBedMembership, ManagementSheet, ManagementSheetPlant, MaterialUsage, ObservationMemo, PestRecord, Photo, Plant, PlantImage, PreparationWorkLog, ScheduleReminder, SheetEvaluation, StatusHistory, WorkLog } from "../domain/entities/models";
+import { bedStatusLabel } from "../domain/enums/status";
 import { createGardenRepository } from "../infrastructure/repositories/gardenRepositoryFactory";
 import { readStoredSnapshot, writeSnapshot } from "../infrastructure/database/gardenDb";
 import { createInitialData } from "../domain/services/seedData";
 import { assertPhotoLimit, getPlantImages, plantImageFields, photosForTarget, type PhotoTarget } from "../domain/services/photoRules";
 import { ensureZone6 } from "../domain/services/zone6";
-import { getActiveGroupForBed, getCurrentMemberships, getNextGroupNumber, validateAddBedsToGroup, validateGroupBedSelection, validateRemoveBedsFromGroup } from "../domain/services/groupRules";
+import { getActiveGroupForBed, getCurrentMemberships, getNextGroupNumber, isBedAvailable, validateAddBedsToGroup, validateGroupBedSelection, validateRemoveBedsFromGroup } from "../domain/services/groupRules";
 import { normalizePlantName, validateAddSheetPlant, validateNewPlantName } from "../domain/services/plantRules";
 import { makeId, nowIso, todayIsoDate } from "../utils/id";
+import { withTimeout } from "../utils/withTimeout";
+import { makeRecordPatch, type EditableRecordKind } from "../domain/services/recordEditing";
+import { linkPreparationWork, preparationTargets, type PreparationWorkTarget } from "../domain/services/preparationWork";
 
 const repository = createGardenRepository();
 let unsubscribeRemoteData: (() => void) | null = null;
+let loadingData: Promise<void> | null = null;
+let pendingMutation: Promise<void> = Promise.resolve();
 
 interface RequiredBedSpec {
   bedNumber: number;
@@ -64,7 +69,7 @@ type SheetPlantFormInput = Pick<
 type ScheduleReminderInput = Pick<ScheduleReminder, "managementSheetId" | "managementSheetPlantId" | "dueDate" | "category" | "content">;
 type ObservationMemoInput = Pick<ObservationMemo, "managementSheetId" | "managementSheetPlantId" | "observedDate" | "content">;
 type PestRecordInput = Pick<PestRecord, "managementSheetId" | "managementSheetPlantId" | "detectedDate" | "pestType" | "severity" | "symptom" | "action">;
-type PhotoInput = Pick<Photo, "managementSheetId" | "managementSheetPlantId" | "imageBlob" | "thumbnailBlob" | "mimeType" | "fileSize" | "description" | "photoDate"> & Partial<Pick<Photo, "recordType" | "recordId" | "albumId">>;
+type PhotoInput = { managementSheetId: string } & Pick<Photo, "managementSheetPlantId" | "imageBlob" | "thumbnailBlob" | "mimeType" | "fileSize" | "description" | "photoDate"> & Partial<Pick<Photo, "recordType" | "recordId" | "albumId">>;
 type AttachedPhotoInput = Omit<PhotoInput, "managementSheetId" | "managementSheetPlantId" | "recordType" | "recordId">;
 type MaterialUsageInput = Pick<MaterialUsage, "managementSheetId" | "usedDate" | "itemName" | "quantity" | "unit" | "cost" | "memo">;
 type SheetEvaluationInput = Pick<SheetEvaluation, "managementSheetId" | "rating" | "summary" | "improvement" | "evaluatedAt">;
@@ -79,8 +84,11 @@ interface GardenState {
   data: AppData | null;
   notice: Notice | null;
   loading: boolean;
+  loadError: string | null;
   load: () => Promise<void>;
   clearNotice: () => void;
+  setBedPreparation: (bedId: string, preparing: boolean) => Promise<void>;
+  addPreparationWork: (target: PreparationWorkTarget, input: Pick<PreparationWorkLog, "workDate" | "workType" | "content">, photos: AttachedPhotoInput[]) => Promise<void>;
   createGroup: (bedIds: string[], startDate: string) => Promise<ManagementSheet>;
   addBedsToGroup: (groupId: string, bedIds: string[]) => Promise<void>;
   removeBedsFromGroup: (groupId: string, bedIds: string[]) => Promise<void>;
@@ -173,6 +181,7 @@ function withDefaults(data: AppData): AppData {
     ...data,
     beds,
     plants,
+    preparationWorkLogs: data.preparationWorkLogs ?? [],
     photos: (data.photos ?? []).map((photo) => ({ ...photo, recordType: photo.recordType ?? null, recordId: photo.recordId ?? null })),
     scheduleReminders: (data.scheduleReminders ?? []).map((item) => ({ ...item, batchId: item.batchId ?? null })),
     observationMemos: data.observationMemos ?? [],
@@ -231,29 +240,34 @@ function isCloudConflict(error: unknown): boolean {
   return error instanceof Error && error.name === "CloudConflictError";
 }
 
-async function persistMutation<T>(
+function persistMutation<T>(
   set: (partial: Partial<GardenState>) => void,
   getData: () => AppData | null,
-  message: string,
+  message: string | ((result: T) => string),
   mutate: (data: AppData) => T
 ): Promise<T> {
-  const data = requireData(getData());
-  const result = mutate(data);
-  try {
-    await persist(set, data, message);
-    return result;
-  } catch (error) {
-    if (!isCloudConflict(error)) throw error;
-  }
+  const request = pendingMutation.then(async () => {
+    const data = requireData(getData());
+    const result = mutate(data);
+    try {
+      await persist(set, data, typeof message === "string" ? message : message(result));
+      return result;
+    } catch (error) {
+      if (!isCloudConflict(error)) throw error;
+    }
 
-  const freshData = cloneData(withDefaults(await repository.load()));
-  const retryResult = mutate(freshData);
-  await persist(set, freshData, message);
-  return retryResult;
+    const freshData = cloneData(withDefaults(await repository.load()));
+    const retryResult = mutate(freshData);
+    await persist(set, freshData, typeof message === "string" ? message : message(retryResult));
+    return retryResult;
+  });
+  pendingMutation = request.then(() => undefined, () => undefined);
+  return request;
 }
 
 function requireData(data: AppData | null): AppData {
   if (!data) throw new Error("데이터를 불러오는 중입니다.");
+  if (data.photosPending) throw new Error("현재 조회만 가능합니다. 사진을 다시 불러온 뒤 수정해 주세요.");
   return cloneData(data);
 }
 
@@ -265,7 +279,7 @@ function attachedPhotos(input?: AttachedPhotoInput | AttachedPhotoInput[]): Atta
 
 function makeAttachedPhoto(
   input: AttachedPhotoInput,
-  managementSheetId: string,
+  managementSheetId: string | null,
   managementSheetPlantId: string | null,
   recordType: NonNullable<Photo["recordType"]>,
   recordId: string
@@ -281,13 +295,47 @@ function makeAttachedPhoto(
   };
 }
 
+function addMemberships(data: AppData, group: ManagementGroup, beds: Bed[], timestamp: string, addedReason: string, description: string): void {
+  const memberships: ManagementGroupBedMembership[] = beds.map((bed) => ({
+    id: makeId("membership"),
+    managementGroupId: group.id,
+    bedId: bed.id,
+    addedAt: timestamp,
+    removedAt: null,
+    isCurrent: true,
+    addedReason,
+    removedReason: "",
+    author: "사용자",
+    createdAt: timestamp,
+    updatedAt: timestamp
+  }));
+  data.memberships.push(...memberships);
+  linkPreparationWork(data, memberships);
+  for (const bed of beds) data.statusHistories.push(history("BED", bed.id, bed.status, "ACTIVE", description));
+  const ids = new Set(beds.map((bed) => bed.id));
+  data.beds = data.beds.map((bed) => ids.has(bed.id) ? { ...bed, status: "ACTIVE", updatedAt: timestamp } : bed);
+}
+
+function releaseMemberships(data: AppData, memberships: ManagementGroupBedMembership[], timestamp: string, reason: string, description: string): void {
+  const membershipIds = new Set(memberships.map((membership) => membership.id));
+  const bedIds = new Set(memberships.map((membership) => membership.bedId));
+  data.memberships = data.memberships.map((membership) => membershipIds.has(membership.id)
+    ? { ...membership, isCurrent: false, removedAt: timestamp, removedReason: reason, updatedAt: timestamp }
+    : membership);
+  data.beds = data.beds.map((bed) => {
+    if (!bedIds.has(bed.id)) return bed;
+    data.statusHistories.push(history("BED", bed.id, bed.status, "FALLOW", description));
+    return { ...bed, status: "FALLOW", updatedAt: timestamp };
+  });
+}
+
 export const useGardenStore = create<GardenState>((set, get) => ({
   async updateSheetRecord(kind, recordId, values) {
     await persistMutation(set, () => get().data, "기록을 수정했습니다.", (data) => {
       const records = data[kind];
       const index = records.findIndex((item) => item.id === recordId);
       const original = records[index];
-      if (!original) throw new Error("수정할 기록을 찾을 수 없습니다.");
+      if (!original?.managementSheetId) throw new Error("수정할 기록을 찾을 수 없습니다.");
       const patch = makeRecordPatch(data, kind, original.managementSheetId, values);
       const work = kind === "workLogs" ? data.workLogs.find((item) => item.id === recordId) : null;
       if (work?.batchId) {
@@ -314,231 +362,212 @@ export const useGardenStore = create<GardenState>((set, get) => ({
   data: null,
   notice: null,
   loading: false,
+  loadError: null,
 
   async load() {
-    if (!get().data) {
-      set({ loading: true });
-      try {
-        const cachedData = await readStoredSnapshot();
-        if (cachedData) {
-          set({ data: withDefaults(cachedData), loading: false });
+    if (loadingData) return loadingData;
+    loadingData = (async () => {
+      let active = true;
+      set({ loading: true, loadError: null, notice: null });
+      if (!get().data) {
+        try {
+          const cachedData = await withTimeout(readStoredSnapshot(), 1500, "로컬 캐시 읽기 시간 초과");
+          if (cachedData) {
+            set({ data: withDefaults(cachedData) });
+          }
+        } catch {
+          // A missing or blocked local cache should not delay the cloud load.
         }
-      } catch {
-        // A missing or blocked local cache should not delay the cloud load.
       }
-    }
-    try {
-      const data = await repository.load();
-      const normalized = withDefaults(data);
-      if (normalized.beds.length !== data.beds.length) {
-        await repository.save(normalized);
-      }
-      void writeSnapshot(normalized);
-      if (!unsubscribeRemoteData && repository.subscribe) {
-        unsubscribeRemoteData = repository.subscribe((remoteData) => {
-          const normalizedRemoteData = withDefaults(remoteData);
-          void writeSnapshot(normalizedRemoteData);
-          set({
-            data: normalizedRemoteData,
-            notice: { type: "info", message: "다른 사용자의 변경사항을 반영했습니다." }
+      try {
+        const data = await withTimeout(repository.load((preview) => {
+          if (active) set({ data: withDefaults(preview) });
+        }), 40000, "데이터를 불러오는 시간이 초과되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+        const normalized = withDefaults(data);
+        if (normalized.beds.length !== data.beds.length) {
+          await repository.save(normalized);
+        }
+        void writeSnapshot(normalized).catch((error) => console.warn("Local cache write failed", error));
+        if (!unsubscribeRemoteData && repository.subscribe) {
+          unsubscribeRemoteData = repository.subscribe((remoteData) => {
+            const normalizedRemoteData = withDefaults(remoteData);
+            void writeSnapshot(normalizedRemoteData).catch((error) => console.warn("Local cache write failed", error));
+            set({
+              data: normalizedRemoteData,
+              notice: { type: "info", message: "다른 사용자의 변경사항을 반영했습니다." }
+            });
           });
-        });
+        }
+        set({ data: normalized, loading: false, notice: null });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "데이터를 불러오지 못했습니다.";
+        set({ loading: false, loadError: message, notice: { type: "error", message } });
+      } finally {
+        active = false;
       }
-      set({ data: normalized, loading: false });
-    } catch (error) {
-      set({ loading: false, notice: { type: "error", message: error instanceof Error ? error.message : "데이터를 불러오지 못했습니다." } });
-    }
+    })();
+    try { await loadingData; } finally { loadingData = null; }
   },
 
   clearNotice() {
     set({ notice: null });
   },
 
+  async setBedPreparation(bedId, preparing) {
+    const status = preparing ? "PREPARING" : "FALLOW";
+    const message = `${bedStatusLabel[status]} 상태로 변경했습니다.`;
+    await persistMutation(set, () => get().data, message, (data) => {
+      const index = data.beds.findIndex((bed) => bed.id === bedId);
+      const bed = data.beds[index];
+      if (!bed) throw new Error("존재하지 않는 틀입니다.");
+      if (!isBedAvailable(bed) || getActiveGroupForBed(data, bedId)) {
+        throw new Error("휴경 또는 준비중인 틀만 상태를 바꿀 수 있습니다.");
+      }
+      if (bed.status === status) return;
+      data.beds[index] = { ...bed, status, updatedAt: nowIso() };
+      data.statusHistories.push(history("BED", bedId, bed.status, status, message));
+    });
+  },
+
+  async addPreparationWork(target, input, photos) {
+    await persistMutation(set, () => get().data, "준비작업을 저장했습니다.", (data) => {
+      const workType = input.workType.trim();
+      if (!workType) throw new Error("작업 종류를 선택하거나 입력해 주세요.");
+      const targets = preparationTargets(data, target, input.workDate);
+      const id = makeId("preparation");
+      const attachments = attachedPhotos(photos);
+      data.preparationWorkLogs = [...(data.preparationWorkLogs ?? []), {
+        id, targets, workType, workDate: input.workDate, content: input.content.trim(), createdAt: nowIso()
+      }];
+      for (const photo of attachments) data.photos.push(makeAttachedPhoto(photo, null, null, "PREPARATION", id));
+    });
+  },
+
   async createGroup(bedIds, startDate) {
-    const data = requireData(get().data);
-    const selectedBeds = data.beds.filter((bed) => bedIds.includes(bed.id));
-    const validation = validateGroupBedSelection(selectedBeds) ?? (selectedBeds.some((bed) => getActiveGroupForBed(data, bed.id)) ? "다른 활성 관리그룹에서 사용 중인 틀은 선택할 수 없습니다." : null);
-    if (validation) throw new Error(validation);
-    const firstBed = selectedBeds[0];
-    const groupNumber = getNextGroupNumber(data.managementGroups, firstBed.zoneId);
-    const timestamp = nowIso();
-    const group: ManagementGroup = {
-      id: makeId("group"),
-      zoneId: firstBed.zoneId,
-      zoneNumber: firstBed.zoneNumber,
-      groupNumber,
-      displayCode: `Z${firstBed.zoneNumber}-G${groupNumber}`,
-      status: "ACTIVE",
-      startDate,
-      endDate: null,
-      lastRestoredAt: null,
-      createdAt: timestamp,
-      updatedAt: timestamp
-    };
-    const sheet: ManagementSheet = {
-      id: makeId("sheet"),
-      managementGroupId: group.id,
-      status: "ACTIVE",
-      startDate,
-      endDate: null,
-      lastRestoredAt: null,
-      createdAt: timestamp,
-      updatedAt: timestamp
-    };
-    data.managementGroups.push(group);
-    data.managementSheets.push(sheet);
-    for (const bed of selectedBeds) {
-      data.memberships.push({
-        id: makeId("membership"),
-        managementGroupId: group.id,
-        bedId: bed.id,
-        addedAt: timestamp,
-        removedAt: null,
-        isCurrent: true,
-        addedReason: "관리그룹 생성",
-        removedReason: "",
-        author: "사용자",
+    const result = await persistMutation<{ sheet: ManagementSheet; displayCode: string }>(set, () => get().data, (saved) => `${saved.displayCode} 관리그룹을 생성했습니다.`, (data) => {
+      const selectedBeds = data.beds.filter((bed) => bedIds.includes(bed.id));
+      if (selectedBeds.length !== new Set(bedIds).size) throw new Error("선택한 틀을 찾을 수 없습니다.");
+      const validation = validateGroupBedSelection(selectedBeds);
+      if (validation) throw new Error(validation);
+      if (selectedBeds.some((bed) => getActiveGroupForBed(data, bed.id))) throw new Error("다른 활성 관리그룹에서 사용 중인 틀은 선택할 수 없습니다.");
+      const firstBed = selectedBeds[0];
+      const groupNumber = getNextGroupNumber(data.managementGroups, firstBed.zoneId);
+      const timestamp = nowIso();
+      const group: ManagementGroup = {
+        id: makeId("group"),
+        zoneId: firstBed.zoneId,
+        zoneNumber: firstBed.zoneNumber,
+        groupNumber,
+        displayCode: `Z${firstBed.zoneNumber}-G${groupNumber}`,
+        status: "ACTIVE",
+        startDate,
+        endDate: null,
+        lastRestoredAt: null,
         createdAt: timestamp,
         updatedAt: timestamp
-      });
-      bed.status = "ACTIVE";
-      bed.updatedAt = timestamp;
-      data.statusHistories.push(history("BED", bed.id, "FALLOW", "ACTIVE", `${group.displayCode} 관리 시작`));
-    }
-    await persist(set, data, `${group.displayCode} 관리그룹을 생성했습니다.`);
-    return sheet;
+      };
+      const sheet: ManagementSheet = {
+        id: makeId("sheet"),
+        managementGroupId: group.id,
+        status: "ACTIVE",
+        startDate,
+        endDate: null,
+        lastRestoredAt: null,
+        createdAt: timestamp,
+        updatedAt: timestamp
+      };
+      data.managementGroups.push(group);
+      data.managementSheets.push(sheet);
+      addMemberships(data, group, selectedBeds, timestamp, "관리그룹 생성", `${group.displayCode} 관리 시작`);
+      return { sheet, displayCode: group.displayCode };
+    });
+    return result.sheet;
   },
 
   async addBedsToGroup(groupId, bedIds) {
-    const data = requireData(get().data);
-    const group = data.managementGroups.find((item) => item.id === groupId);
-    if (!group) throw new Error("존재하지 않는 관리그룹입니다.");
-    const beds = data.beds.filter((bed) => bedIds.includes(bed.id));
-    const validation = validateAddBedsToGroup(data, group, beds);
-    if (validation) throw new Error(validation);
-    const timestamp = nowIso();
-    for (const bed of beds) {
-      data.memberships.push({
-        id: makeId("membership"),
-        managementGroupId: group.id,
-        bedId: bed.id,
-        addedAt: timestamp,
-        removedAt: null,
-        isCurrent: true,
-        addedReason: "관리 중 틀 추가",
-        removedReason: "",
-        author: "사용자",
-        createdAt: timestamp,
-        updatedAt: timestamp
-      });
-      bed.status = "ACTIVE";
-      bed.updatedAt = timestamp;
-      data.statusHistories.push(history("BED", bed.id, "FALLOW", "ACTIVE", `${group.displayCode}에 추가`));
-    }
-    group.updatedAt = timestamp;
-    await persist(set, data, "선택한 틀을 관리그룹에 추가했습니다.");
+    await persistMutation(set, () => get().data, "선택한 틀을 관리그룹에 추가했습니다.", (data) => {
+      const groupIndex = data.managementGroups.findIndex((item) => item.id === groupId);
+      const group = data.managementGroups[groupIndex];
+      if (!group) throw new Error("존재하지 않는 관리그룹입니다.");
+      const beds = data.beds.filter((bed) => bedIds.includes(bed.id));
+      if (beds.length !== new Set(bedIds).size) throw new Error("선택한 틀을 찾을 수 없습니다.");
+      const validation = validateAddBedsToGroup(data, group, beds);
+      if (validation) throw new Error(validation);
+      const timestamp = nowIso();
+      addMemberships(data, group, beds, timestamp, "관리 중 틀 추가", `${group.displayCode}에 추가`);
+      data.managementGroups[groupIndex] = { ...group, updatedAt: timestamp };
+    });
   },
 
   async removeBedsFromGroup(groupId, bedIds) {
-    const data = requireData(get().data);
-    const validation = validateRemoveBedsFromGroup(data, groupId, bedIds);
-    if (validation) throw new Error(validation);
-    const timestamp = nowIso();
-    const group = data.managementGroups.find((item) => item.id === groupId);
-    for (const membership of data.memberships.filter((item) => item.managementGroupId === groupId && bedIds.includes(item.bedId) && item.isCurrent)) {
-      membership.isCurrent = false;
-      membership.removedAt = timestamp;
-      membership.removedReason = "관리 중 틀 삭제";
-      membership.updatedAt = timestamp;
-      const bed = data.beds.find((item) => item.id === membership.bedId);
-      if (bed) {
-        bed.status = "FALLOW";
-        bed.updatedAt = timestamp;
-        data.statusHistories.push(history("BED", bed.id, "ACTIVE", "FALLOW", `${group?.displayCode ?? "관리그룹"}에서 제외`));
-      }
-    }
-    await persist(set, data, "선택한 틀을 관리그룹에서 삭제했습니다.");
+    await persistMutation(set, () => get().data, "선택한 틀을 관리그룹에서 삭제했습니다.", (data) => {
+      const group = data.managementGroups.find((item) => item.id === groupId);
+      if (!group || group.status !== "ACTIVE") throw new Error("관리 중인 그룹에서만 틀을 뺄 수 있습니다.");
+      const validation = validateRemoveBedsFromGroup(data, groupId, bedIds);
+      if (validation) throw new Error(validation);
+      const memberships = getCurrentMemberships(data, groupId).filter((item) => bedIds.includes(item.bedId));
+      releaseMemberships(data, memberships, nowIso(), "관리 중 틀 삭제", `${group.displayCode}에서 제외`);
+    });
   },
 
   async updateManagementBasicInfo(sheetId, input) {
-    const data = requireData(get().data);
-    const sheet = data.managementSheets.find((item) => item.id === sheetId);
-    if (!sheet) throw new Error("존재하지 않는 관리표입니다.");
-    const group = data.managementGroups.find((item) => item.id === sheet.managementGroupId);
-    if (!group) throw new Error("관리그룹을 찾을 수 없습니다.");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate)) throw new Error("관리 시작일을 입력해 주세요.");
-    if (input.endDate && !/^\d{4}-\d{2}-\d{2}$/.test(input.endDate)) throw new Error("관리 종료일을 확인해 주세요.");
-    if (input.endDate && input.endDate < input.startDate) throw new Error("시작일보다 이전 날짜는 입력할수 없습니다.");
-    const timestamp = nowIso();
-    sheet.startDate = input.startDate;
-    sheet.endDate = input.endDate;
-    sheet.updatedAt = timestamp;
-    group.startDate = input.startDate;
-    group.endDate = input.endDate;
-    group.updatedAt = timestamp;
-    await persist(set, data, "관리정보를 저장했습니다.");
+    await persistMutation(set, () => get().data, "관리정보를 저장했습니다.", (data) => {
+      const sheetIndex = data.managementSheets.findIndex((item) => item.id === sheetId);
+      const sheet = data.managementSheets[sheetIndex];
+      if (!sheet) throw new Error("존재하지 않는 관리표입니다.");
+      const groupIndex = data.managementGroups.findIndex((item) => item.id === sheet.managementGroupId);
+      const group = data.managementGroups[groupIndex];
+      if (!group) throw new Error("관리그룹을 찾을 수 없습니다.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate)) throw new Error("관리 시작일을 입력해 주세요.");
+      if (input.endDate && !/^\d{4}-\d{2}-\d{2}$/.test(input.endDate)) throw new Error("관리 종료일을 확인해 주세요.");
+      if (input.endDate && input.endDate < input.startDate) throw new Error("시작일보다 이전 날짜는 입력할수 없습니다.");
+      const dates = { startDate: input.startDate, endDate: input.endDate, updatedAt: nowIso() };
+      data.managementSheets[sheetIndex] = { ...sheet, ...dates };
+      data.managementGroups[groupIndex] = { ...group, ...dates };
+    });
   },
 
   async closeManagement(sheetId, endDate) {
-    const data = requireData(get().data);
-    const sheet = data.managementSheets.find((item) => item.id === sheetId);
-    if (!sheet) throw new Error("존재하지 않는 관리표입니다.");
-    const group = data.managementGroups.find((item) => item.id === sheet.managementGroupId);
-    if (!group) throw new Error("관리그룹을 찾을 수 없습니다.");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) throw new Error("관리 종료일을 선택해 주세요.");
-    if (endDate < sheet.startDate) throw new Error("시작일보다 이전 날짜는 입력할수 없습니다.");
-    const timestamp = nowIso();
-    sheet.status = "CLOSED";
-    sheet.endDate = endDate;
-    sheet.updatedAt = timestamp;
-    group.status = "CLOSED";
-    group.endDate = endDate;
-    group.updatedAt = timestamp;
-    for (const membership of getCurrentMemberships(data, group.id)) {
-      membership.isCurrent = false;
-      membership.removedAt = timestamp;
-      membership.removedReason = "관리 종료";
-      membership.updatedAt = timestamp;
-      const bed = data.beds.find((item) => item.id === membership.bedId);
-      if (bed) {
-        bed.status = "FALLOW";
-        bed.updatedAt = timestamp;
-        data.statusHistories.push(history("BED", bed.id, "ACTIVE", "FALLOW", "관리 종료"));
-      }
-    }
-    data.statusHistories.push(history("SHEET", sheet.id, "ACTIVE", "CLOSED", "관리 종료"));
-    await persist(set, data, "관리 종료했습니다.");
+    await persistMutation(set, () => get().data, "관리 종료했습니다.", (data) => {
+      const sheetIndex = data.managementSheets.findIndex((item) => item.id === sheetId);
+      const sheet = data.managementSheets[sheetIndex];
+      if (!sheet) throw new Error("존재하지 않는 관리표입니다.");
+      if (sheet.status !== "ACTIVE") throw new Error("이미 종료된 관리표입니다.");
+      const groupIndex = data.managementGroups.findIndex((item) => item.id === sheet.managementGroupId);
+      const group = data.managementGroups[groupIndex];
+      if (!group) throw new Error("관리그룹을 찾을 수 없습니다.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) throw new Error("관리 종료일을 선택해 주세요.");
+      if (endDate < sheet.startDate) throw new Error("시작일보다 이전 날짜는 입력할수 없습니다.");
+      const timestamp = nowIso();
+      data.managementSheets[sheetIndex] = { ...sheet, status: "CLOSED", endDate, updatedAt: timestamp };
+      data.managementGroups[groupIndex] = { ...group, status: "CLOSED", endDate, updatedAt: timestamp };
+      releaseMemberships(data, getCurrentMemberships(data, group.id), timestamp, "관리 종료", "관리 종료");
+      data.statusHistories.push(history("SHEET", sheet.id, "ACTIVE", "CLOSED", "관리 종료"));
+    });
   },
 
   async deleteManagement(sheetId) {
-    const data = requireData(get().data);
-    const sheet = data.managementSheets.find((item) => item.id === sheetId);
-    if (!sheet) throw new Error("존재하지 않는 관리표입니다.");
-    const group = data.managementGroups.find((item) => item.id === sheet.managementGroupId);
-    if (!group) throw new Error("관리그룹을 찾을 수 없습니다.");
-    const timestamp = nowIso();
-    for (const membership of data.memberships.filter((item) => item.managementGroupId === group.id && item.isCurrent)) {
-      const bed = data.beds.find((item) => item.id === membership.bedId);
-      if (bed) {
-        bed.status = "FALLOW";
-        bed.updatedAt = timestamp;
-      }
-    }
-    const sheetPlantIds = new Set(data.sheetPlants.filter((item) => item.managementSheetId === sheet.id).map((item) => item.id));
-    data.managementSheets = data.managementSheets.filter((item) => item.id !== sheet.id);
-    data.managementGroups = data.managementGroups.filter((item) => item.id !== group.id);
-    data.memberships = data.memberships.filter((item) => item.managementGroupId !== group.id);
-    data.sheetPlants = data.sheetPlants.filter((item) => item.managementSheetId !== sheet.id);
-    data.workLogs = data.workLogs.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
-    data.harvestRecords = data.harvestRecords.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
-    data.photos = data.photos.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
-    data.scheduleReminders = data.scheduleReminders.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
-    data.observationMemos = data.observationMemos.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
-    data.pestRecords = data.pestRecords.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
-    data.materialUsages = data.materialUsages.filter((item) => item.managementSheetId !== sheet.id);
-    data.sheetEvaluations = data.sheetEvaluations.filter((item) => item.managementSheetId !== sheet.id);
-    data.statusHistories = data.statusHistories.filter((item) => item.targetId !== sheet.id && item.targetId !== group.id);
-    await persist(set, data, "삭제했습니다");
+    await persistMutation(set, () => get().data, "삭제했습니다", (data) => {
+      const sheet = data.managementSheets.find((item) => item.id === sheetId);
+      if (!sheet) throw new Error("존재하지 않는 관리표입니다.");
+      const group = data.managementGroups.find((item) => item.id === sheet.managementGroupId);
+      if (!group) throw new Error("관리그룹을 찾을 수 없습니다.");
+      releaseMemberships(data, getCurrentMemberships(data, group.id), nowIso(), "관리표 삭제", "관리표 삭제");
+      const sheetPlantIds = new Set(data.sheetPlants.filter((item) => item.managementSheetId === sheet.id).map((item) => item.id));
+      data.managementSheets = data.managementSheets.filter((item) => item.id !== sheet.id);
+      data.managementGroups = data.managementGroups.filter((item) => item.id !== group.id);
+      data.memberships = data.memberships.filter((item) => item.managementGroupId !== group.id);
+      data.sheetPlants = data.sheetPlants.filter((item) => item.managementSheetId !== sheet.id);
+      data.workLogs = data.workLogs.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
+      data.harvestRecords = data.harvestRecords.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
+      data.photos = data.photos.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
+      data.scheduleReminders = data.scheduleReminders.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
+      data.observationMemos = data.observationMemos.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
+      data.pestRecords = data.pestRecords.filter((item) => item.managementSheetId !== sheet.id && (!item.managementSheetPlantId || !sheetPlantIds.has(item.managementSheetPlantId)));
+      data.materialUsages = data.materialUsages.filter((item) => item.managementSheetId !== sheet.id);
+      data.sheetEvaluations = data.sheetEvaluations.filter((item) => item.managementSheetId !== sheet.id);
+      data.statusHistories = data.statusHistories.filter((item) => item.targetId !== sheet.id && item.targetId !== group.id);
+    });
   },
 
   async restoreManagement(sheetId) {
@@ -896,7 +925,10 @@ export const useGardenStore = create<GardenState>((set, get) => ({
     await persistMutation(set, () => get().data, "사진을 추가했습니다.", (data) => {
       const existing = photosForTarget(data.photos, target);
       assertPhotoLimit(existing.length, inputs.length);
-      if (target.recordType) {
+      if (target.recordType === "PREPARATION") {
+        if (!data.preparationWorkLogs?.some((item) => item.id === target.recordId)) throw new Error("준비작업을 찾을 수 없습니다.");
+        for (const input of inputs) data.photos.push(makeAttachedPhoto(input, null, null, "PREPARATION", target.recordId));
+      } else if (target.recordType) {
         const records = target.recordType === "WORK" ? data.workLogs
           : target.recordType === "OBSERVATION" ? data.observationMemos
           : target.recordType === "PEST" ? data.pestRecords : data.harvestRecords;
@@ -905,7 +937,7 @@ export const useGardenStore = create<GardenState>((set, get) => ({
         for (const input of inputs) data.photos.push(makeAttachedPhoto(input, record.managementSheetId, record.managementSheetPlantId, target.recordType, record.id));
       } else {
         const original = existing[0];
-        if (!original) throw new Error("사진기록을 찾을 수 없습니다.");
+        if (!original || !original.managementSheetId) throw new Error("사진기록을 찾을 수 없습니다.");
         for (const input of inputs) data.photos.push({
           ...input, id: makeId("photo"), albumId: target.recordId, recordType: null, recordId: null,
           managementSheetId: original.managementSheetId, managementSheetPlantId: original.managementSheetPlantId,
@@ -916,11 +948,10 @@ export const useGardenStore = create<GardenState>((set, get) => ({
   },
 
   async deletePhoto(photoId) {
-    const data = requireData(get().data);
-    const exists = data.photos.some((item) => item.id === photoId);
-    if (!exists) throw new Error("존재하지 않는 사진입니다.");
-    data.photos = data.photos.filter((item) => item.id !== photoId);
-    await persist(set, data, "삭제했습니다");
+    await persistMutation(set, () => get().data, "삭제했습니다", (data) => {
+      if (!data.photos.some((item) => item.id === photoId)) throw new Error("존재하지 않는 사진입니다.");
+      data.photos = data.photos.filter((item) => item.id !== photoId);
+    });
   },
 
   async addScheduleReminder(input) {

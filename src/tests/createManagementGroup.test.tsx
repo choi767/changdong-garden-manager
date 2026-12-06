@@ -28,7 +28,7 @@ function renderZone6() {
     </MemoryRouter>
   );
   fireEvent.change(screen.getByLabelText("Zone"), { target: { value: "zone_6" } });
-  fireEvent.click(screen.getByTitle("6-1 선택 가능"));
+  fireEvent.click(screen.getByTitle("6-1 휴경"));
 }
 
 describe("관리그룹 생성 날짜 입력", () => {

@@ -1,6 +1,19 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Bug, CalendarCheck, Camera, Database, Eye, History, Home, Layers3, Leaf, PackageCheck, Settings, Star } from "lucide-react";
 import Notice from "../common/Notice";
+import { useGardenStore } from "../../stores/gardenStore";
+
+function ConnectionBanner() {
+  const pending = useGardenStore((state) => state.data?.photosPending);
+  const loading = useGardenStore((state) => state.loading);
+  const error = useGardenStore((state) => state.loadError);
+  const load = useGardenStore((state) => state.load);
+  if (!pending && !error) return null;
+  return <div className="connection-banner" role="status">
+    <span>{loading ? "지도와 기록을 먼저 표시했습니다. 사진을 불러오는 동안 조회만 가능합니다." : pending ? "사진을 불러오지 못했습니다. 지도와 기록은 조회할 수 있습니다. 수정·사진 백업은 다시 불러온 뒤 가능합니다." : "최신 데이터를 확인하지 못했습니다. 연결을 확인하고 다시 불러와 주세요."}</span>
+    {!loading && <button type="button" className="secondary-button" onClick={() => void load()}>다시 불러오기</button>}
+  </div>;
+}
 
 const navItems = [
   { to: "/", label: "홈", icon: Home },
@@ -31,7 +44,7 @@ export default function Layout() {
           <Database size={24} aria-hidden="true" />
           <div>
             <strong>창동 틀밭관리</strong>
-            <span>v2.6.0 Cloud</span>
+            <span>v2.7.0 Cloud</span>
           </div>
         </div>
         <nav className="nav-list" aria-label="주 메뉴">
@@ -56,6 +69,7 @@ export default function Layout() {
       </aside>
       <main className="main-panel">
         <Notice />
+        <ConnectionBanner />
         <Outlet />
       </main>
     </div>
