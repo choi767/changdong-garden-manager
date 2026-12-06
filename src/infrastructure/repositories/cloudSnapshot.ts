@@ -4,6 +4,9 @@ import { blobToDataUrl, dataUrlToBlob, type SerializedAppData } from "./appDataS
 import { withTimeout } from "../../utils/withTimeout";
 
 export const PHOTO_BUCKET = "garden-images";
+const PHOTO_REQUEST_TIMEOUT_MS = 20_000;
+const PHOTO_BATCH_TIMEOUT_MS = 90_000;
+const PHOTO_TIMEOUT_MESSAGE = "사진을 불러오는 시간이 초과되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.";
 export type CloudSnapshot = Omit<SerializedAppData, "photos" | "backgroundImages" | "plants"> & {
   _cloudStorageVersion?: number;
   photos: (SerializedAppData["photos"][number] & { imagePath?: string; thumbnailPath?: string })[];
@@ -75,7 +78,8 @@ export class CloudImages {
     signal?.throwIfAborted();
     const known = this.blobs.get(path);
     if (known) return known;
-    const { data, error } = await this.client.storage.from(PHOTO_BUCKET).download(path, {}, { signal });
+    const { data, error } = await withTimeout(this.client.storage.from(PHOTO_BUCKET).download(path, {}, { signal }),
+      PHOTO_REQUEST_TIMEOUT_MS, PHOTO_TIMEOUT_MESSAGE);
     if (error || !data) throw new Error(`사진을 불러오지 못했습니다: ${error?.message ?? path}`);
     this.paths.set(data, path);
     this.blobs.set(path, data);
@@ -112,19 +116,27 @@ export class CloudImages {
 
   async deserialize(snapshot: CloudSnapshot, signal?: AbortSignal): Promise<AppData> {
     const { _cloudStorageVersion: _version, ...data } = snapshot;
+    const downloads = new Map<string, Promise<Blob>>();
+    const download = (path: string) => {
+      const pending = downloads.get(path);
+      if (pending) return pending;
+      const request = this.download(path, signal);
+      downloads.set(path, request);
+      return request;
+    };
     const photos = await mapImages(data.photos, async ({ imageBlobDataUrl, thumbnailBlobDataUrl, imagePath, thumbnailPath, ...photo }) => ({
       ...photo,
-      imageBlob: imagePath ? await this.download(imagePath, signal) : dataUrlToBlob(imageBlobDataUrl) ?? new Blob(),
-      thumbnailBlob: thumbnailPath ? await this.download(thumbnailPath, signal) : dataUrlToBlob(thumbnailBlobDataUrl) ?? new Blob()
+      imageBlob: imagePath ? await download(imagePath) : dataUrlToBlob(imageBlobDataUrl) ?? new Blob(),
+      thumbnailBlob: thumbnailPath ? await download(thumbnailPath) : dataUrlToBlob(thumbnailBlobDataUrl) ?? new Blob()
     }));
     const backgroundImages = await mapImages(data.backgroundImages, async ({ imageBlobDataUrl, thumbnailBlobDataUrl, imagePath, thumbnailPath, ...image }) => ({
       ...image,
-      imageBlob: imagePath ? await this.download(imagePath, signal) : dataUrlToBlob(imageBlobDataUrl),
-      thumbnailBlob: thumbnailPath ? await this.download(thumbnailPath, signal) : dataUrlToBlob(thumbnailBlobDataUrl)
+      imageBlob: imagePath ? await download(imagePath) : dataUrlToBlob(imageBlobDataUrl),
+      thumbnailBlob: thumbnailPath ? await download(thumbnailPath) : dataUrlToBlob(thumbnailBlobDataUrl)
     }));
     const deserializePlantImage = async <T extends { imageDataUrl: string; imagePath?: string }>({ imagePath, ...image }: T) => {
       if (!imagePath) return image;
-      const imageDataUrl = (await blobToDataUrl(await this.download(imagePath, signal)))!;
+      const imageDataUrl = (await blobToDataUrl(await download(imagePath)))!;
       this.plantPaths.set(imageDataUrl, imagePath);
       return { ...image, imageDataUrl };
     };
@@ -152,7 +164,7 @@ export class CloudImages {
   async loadWithDeadline(snapshot: CloudSnapshot): Promise<AppData> {
     const controller = new AbortController();
     try {
-      return await withTimeout(this.deserialize(snapshot, controller.signal), 20000, "사진을 불러오는 시간이 초과되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+      return await withTimeout(this.deserialize(snapshot, controller.signal), PHOTO_BATCH_TIMEOUT_MS, PHOTO_TIMEOUT_MESSAGE);
     } finally {
       controller.abort();
     }

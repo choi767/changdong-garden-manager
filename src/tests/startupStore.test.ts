@@ -36,6 +36,8 @@ describe("startup data recovery", () => {
     });
     await useGardenStore.getState().load();
     expect(useGardenStore.getState().data?.photosPending).toBe(true);
+    expect(useGardenStore.getState().loadError).toBe("사진을 불러오지 못했습니다: Failed to fetch");
+    expect(useGardenStore.getState().notice).toBeNull();
     expect(useGardenStore.getState().data?.beds.length).toBeGreaterThan(0);
     expect(mocks.write).not.toHaveBeenCalled();
     await expect(useGardenStore.getState().deletePlant("plant")).rejects.toThrow("조회만 가능");

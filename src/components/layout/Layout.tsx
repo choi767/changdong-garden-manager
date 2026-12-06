@@ -9,8 +9,9 @@ function ConnectionBanner() {
   const error = useGardenStore((state) => state.loadError);
   const load = useGardenStore((state) => state.load);
   if (!pending && !error) return null;
-  return <div className="connection-banner" role="status">
-    <span>{loading ? "지도와 기록을 먼저 표시했습니다. 사진을 불러오는 동안 조회만 가능합니다." : pending ? "사진을 불러오지 못했습니다. 지도와 기록은 조회할 수 있습니다. 수정·사진 백업은 다시 불러온 뒤 가능합니다." : "최신 데이터를 확인하지 못했습니다. 연결을 확인하고 다시 불러와 주세요."}</span>
+  return <div className="connection-banner" role={error ? "alert" : "status"}>
+    <span>{loading ? "지도와 기록을 먼저 표시했습니다. 사진을 불러오는 동안 조회만 가능합니다." : error}
+      {!loading && pending && " 사진을 다시 불러오면 수정과 사진 백업이 가능합니다."}</span>
     {!loading && <button type="button" className="secondary-button" onClick={() => void load()}>다시 불러오기</button>}
   </div>;
 }

@@ -392,7 +392,7 @@ export const useGardenStore = create<GardenState>((set, get) => ({
       try {
         const data = await withTimeout(repository.load((preview) => {
           if (active) set({ data: withDefaults(preview) });
-        }), 40000, "데이터를 불러오는 시간이 초과되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
+        }), 110_000, "데이터를 불러오는 시간이 초과되었습니다. 연결을 확인한 뒤 다시 시도해 주세요.");
         const normalized = withDefaults(data);
         if (normalized.beds.length !== data.beds.length) {
           await repository.save(normalized);
@@ -411,7 +411,7 @@ export const useGardenStore = create<GardenState>((set, get) => ({
         set({ data: normalized, loading: false, notice: null });
       } catch (error) {
         const message = error instanceof Error ? error.message : "데이터를 불러오지 못했습니다.";
-        set({ loading: false, loadError: message, notice: { type: "error", message } });
+        set({ loading: false, loadError: message });
       } finally {
         active = false;
       }

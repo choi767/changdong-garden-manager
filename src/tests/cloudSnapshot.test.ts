@@ -30,7 +30,7 @@ function addPhoto(data: ReturnType<typeof createInitialData>, id: string, value:
 }
 
 describe("incremental cloud storage", () => {
-  it("limits the whole photo batch and aborts stalled downloads", async () => {
+  it("aborts the batch when an individual photo download stalls", async () => {
     const { images, download } = setupStorage();
     const data = createInitialData();
     addPhoto(data, "photo", 1);
@@ -43,6 +43,27 @@ describe("incremental cloud storage", () => {
     await vi.advanceTimersByTimeAsync(20000);
     await assertion;
     expect((download.mock.calls as unknown as [string, object, { signal: AbortSignal }][])[0][2].signal.aborted).toBe(true);
+  });
+  it("allows a progressing batch to exceed twenty seconds and shares duplicate downloads", async () => {
+    const { images, download } = setupStorage();
+    const data = createInitialData();
+    addPhoto(data, "first", 1);
+    addPhoto(data, "second", 1);
+    const snapshot = await serializeAppData(data) as CloudSnapshot;
+    for (const photo of snapshot.photos) {
+      photo.imagePath = "main/shared-image";
+      photo.thumbnailPath = "main/shared-thumb";
+    }
+    vi.useFakeTimers();
+    download.mockImplementation(() => new Promise((resolve) => {
+      setTimeout(() => resolve({ data: image(4), error: null }), 12_000);
+    }));
+    const loading = images.loadWithDeadline(snapshot);
+    await vi.advanceTimersByTimeAsync(24_000);
+    const restored = await loading;
+    expect(restored.photos).toHaveLength(2);
+    expect(restored.photos[0].imageBlob).toBe(restored.photos[1].imageBlob);
+    expect(download).toHaveBeenCalledTimes(2);
   });
   it("stores all three plant photos outside the database and includes real bytes in backups", async () => {
     const NativeBlob = Blob;
