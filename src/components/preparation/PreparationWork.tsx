@@ -15,7 +15,6 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
   maxDate?: string;
 }) {
   const addPreparationWork = useGardenStore((state) => state.addPreparationWork);
-  const [workDate, setWorkDate] = useState(() => maxDate ?? preparationDate());
   const [workTypes, setWorkTypes] = useState<string[]>([]);
   const [customType, setCustomType] = useState("");
   const [content, setContent] = useState("");
@@ -27,6 +26,7 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || readOnly) return;
+    const workDate = String(new FormData(event.currentTarget).get("workDate") ?? "");
     const workType = [...new Set(PREPARATION_WORK_TYPES.filter((option) => workTypes.includes(option))
       .map((option) => option === "직접입력" ? customType.trim() : option).filter(Boolean))].join(", ");
     setError("");
@@ -53,7 +53,7 @@ export function PreparationWorkForm({ target, readOnly, onSaved, maxDate }: {
 
   return (
     <form className="form-stack" noValidate onSubmit={(event) => void submit(event)}>
-      <label>작업일 <input type="date" required max={maxDate ?? preparationDate()} value={workDate} onChange={(event) => setWorkDate(event.target.value)} disabled={readOnly || saving} /></label>
+      <label>작업일 <input type="date" name="workDate" required max={maxDate ?? preparationDate()} defaultValue={maxDate ?? preparationDate()} disabled={readOnly || saving} /></label>
       <fieldset className="preparation-choices" disabled={readOnly || saving}>
         <legend>작업 종류</legend>
         <div className="preparation-choice-list">

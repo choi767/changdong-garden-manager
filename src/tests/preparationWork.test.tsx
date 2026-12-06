@@ -94,15 +94,15 @@ it("작업일이 비었을 때 화면에 이유를 표시하고 과거 작업일
   </MemoryRouter>);
 
   const saveButton = screen.getByRole("button", { name: "준비작업 저장" });
-  const dateInput = screen.getByLabelText("작업일");
+  const dateInput = screen.getByLabelText<HTMLInputElement>("작업일");
   expect(saveButton.closest("form")).toHaveAttribute("novalidate");
   fireEvent.click(screen.getByRole("checkbox", { name: "방제(토양 수작업벌레잡기)" }));
-  fireEvent.change(dateInput, { target: { value: "" } });
+  dateInput.value = "";
   fireEvent.click(saveButton);
   expect(screen.getByRole("alert")).toHaveTextContent("작업일의 연도, 월, 일을 모두 입력해 주세요.");
   expect(current().preparationWorkLogs).toHaveLength(0);
 
-  fireEvent.change(dateInput, { target: { value: "2026-10-10" } });
+  dateInput.value = "2026-10-10";
   fireEvent.click(saveButton);
   expect(await screen.findByText("2026-10-10 준비작업을 저장했습니다.")).toHaveAttribute("role", "status");
   expect(current().preparationWorkLogs?.[0]).toMatchObject({ workDate: "2026-10-10", workType: "방제(토양 수작업벌레잡기)" });
