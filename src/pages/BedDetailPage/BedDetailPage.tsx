@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import StatusPill from "../../components/common/StatusPill";
+import RecordPhotoGallery from "../../components/common/RecordPhotoGallery";
 import { BedPreparationWork } from "../../components/preparation/PreparationWork";
 import { isBedAvailable } from "../../domain/services/groupRules";
+import { photosForTarget } from "../../domain/services/photoRules";
 import { getActiveGroupForBedId } from "../../domain/services/selectors";
 import { useGardenStore } from "../../stores/gardenStore";
 
@@ -18,6 +20,10 @@ export default function BedDetailPage() {
   const group = getActiveGroupForBedId(data, bed.id);
   const histories = data.statusHistories.filter((history) => history.targetType === "BED" && history.targetId === bed.id);
   const pastMemberships = data.memberships.filter((item) => item.bedId === bed.id && !item.isCurrent);
+  const workLogs = data.workLogs.filter((item) => item.bedIds?.includes(bed.id))
+    .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.createdAt.localeCompare(a.createdAt));
+  const workSchedules = data.scheduleReminders.filter((item) => !item.isDone && item.bedIds?.includes(bed.id))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const canManage = !group && isBedAvailable(bed);
   const isPreparing = bed.status === "PREPARING";
 
@@ -63,6 +69,23 @@ export default function BedDetailPage() {
       </section>
 
       <BedPreparationWork data={data} bedId={bed.id} />
+
+      {(workLogs.length > 0 || workSchedules.length > 0) && <section className="panel">
+        <div className="card-title-row">
+          <h2>틀별 작업 및 일정</h2>
+          {workSchedules.length > 0 && <Link className="text-link" to="/tasks">일정/작업 열기</Link>}
+        </div>
+        <div className="timeline">
+          {workSchedules.map((item) => <p key={item.id}>{item.dueDate} · 예정 · {item.category}{item.content && ` · ${item.content}`}</p>)}
+          {workLogs.map((item) => {
+            const photos = photosForTarget(data.photos, { recordType: "WORK", recordId: item.id });
+            return <article className="preparation-work-row" key={item.id}>
+              <p>{item.workDate} · {item.workType}{item.content && ` · ${item.content}`}</p>
+              {!data.photosPending && photos.length > 0 && <RecordPhotoGallery photos={photos} />}
+            </article>;
+          })}
+        </div>
+      </section>}
 
       <section className="panel">
         <h2>과거 소속 관리그룹</h2>

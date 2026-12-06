@@ -5,7 +5,7 @@ import RecordPhotoGallery from "../../components/common/RecordPhotoGallery";
 import { useGardenStore } from "../../stores/gardenStore";
 import { formatRecordNote } from "../../utils/recordNotes";
 import type { ScheduleReminder, WorkLog } from "../../domain/entities/models";
-import { getSheetPlantDisplayName } from "../../domain/services/selectors";
+import { getBedLabelsByIds, getSheetPlantDisplayName } from "../../domain/services/selectors";
 
 function uniqueByBatch<T extends { id: string; batchId: string | null }>(items: T[]): T[] {
   const seen = new Set<string>();
@@ -29,7 +29,7 @@ export default function ScheduleWorkPage() {
   const appData = data;
   const zones = appData.zones.filter((zone) => zone.isActive).sort((a, b) => a.zoneNumber - b.zoneNumber);
 
-  function sheetInfo(sheetId: string): { code: string; zoneId: string; sheetId: string } | null {
+  function sheetInfo(sheetId: string | null): { code: string; zoneId: string; sheetId: string } | null {
     const sheet = appData.managementSheets.find((item) => item.id === sheetId);
     if (!sheet) return null;
     const group = appData.managementGroups.find((item) => item.id === sheet.managementGroupId);
@@ -37,8 +37,8 @@ export default function ScheduleWorkPage() {
     return { code: group.displayCode, zoneId: group.zoneId, sheetId: sheet.id };
   }
 
-  function recordsForZone<T extends { managementSheetId: string }>(items: T[], zoneId: string): T[] {
-    return items.filter((item) => sheetInfo(item.managementSheetId)?.zoneId === zoneId);
+  function recordsForZone<T extends ScheduleReminder | WorkLog>(items: T[], zoneId: string): T[] {
+    return items.filter((item) => (item.zoneId ?? sheetInfo(item.managementSheetId)?.zoneId) === zoneId);
   }
 
   function batchCount<T extends { batchId: string | null }>(items: T[], item: T): number {
@@ -47,6 +47,10 @@ export default function ScheduleWorkPage() {
 
   function recordTarget(item: ScheduleReminder | WorkLog, source: Array<ScheduleReminder | WorkLog>): string {
     const info = sheetInfo(item.managementSheetId);
+    if (item.bedIds) {
+      const batch = item.batchId ? source.filter((candidate) => candidate.batchId === item.batchId && !("isDone" in candidate && candidate.isDone)) : [item];
+      return `틀 ${getBedLabelsByIds(appData, batch.flatMap((candidate) => candidate.bedIds ?? []))}`;
+    }
     if (item.batchId) {
       const zone = info ? appData.zones.find((candidate) => candidate.id === info.zoneId) : null;
       return `Z${zone?.zoneNumber ?? ""} 전체 (${batchCount(source, item)}개 관리그룹)`;
@@ -55,7 +59,7 @@ export default function ScheduleWorkPage() {
   }
 
   function recordTargetNode(item: ScheduleReminder | WorkLog, source: Array<ScheduleReminder | WorkLog>) {
-    if (item.batchId) return <strong>{recordTarget(item, source)}</strong>;
+    if (item.batchId || item.bedIds) return <strong>{recordTarget(item, source)}</strong>;
     const info = sheetInfo(item.managementSheetId);
     return info ? <Link className="text-link" to={`/sheets/${info.sheetId}`}>{info.code}</Link> : "관리표 없음";
   }
@@ -176,11 +180,11 @@ export default function ScheduleWorkPage() {
       {deleteTarget && (
         <div className="modal-backdrop" role="presentation">
           <div className="modal-panel decision-modal" role="dialog" aria-modal="true" aria-labelledby="delete-schedule-title">
-            <h2 id="delete-schedule-title">반복일정 삭제 방법을 선택하세요</h2>
+            <h2 id="delete-schedule-title">{deleteTarget.bedIds ? "선택한 틀의 일정 삭제" : "반복일정 삭제 방법을 선택하세요"}</h2>
             <p className="muted-text">반복일정 전체삭제를 선택해도 이미 완료된 일정은 삭제하지 않습니다.</p>
             <div className="button-row">
-              <button className="danger-button" type="button" onClick={() => void runDeleteSchedule("single")}>이 일정만 삭제</button>
-              <button className="danger-button" type="button" onClick={() => void runDeleteSchedule("batch")}>반복일정 전체삭제</button>
+              <button className="danger-button" type="button" onClick={() => void runDeleteSchedule("single")}>{deleteTarget.bedIds ? `틀 ${getBedLabelsByIds(data, deleteTarget.bedIds)} 삭제` : "이 일정만 삭제"}</button>
+              <button className="danger-button" type="button" onClick={() => void runDeleteSchedule("batch")}>{deleteTarget.bedIds ? "이 묶음 일정 삭제" : "반복일정 전체삭제"}</button>
               <button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)}>취소</button>
             </div>
           </div>

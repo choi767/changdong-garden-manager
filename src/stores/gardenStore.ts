@@ -12,6 +12,7 @@ import { makeId, nowIso, todayIsoDate } from "../utils/id";
 import { withTimeout } from "../utils/withTimeout";
 import { makeRecordPatch, type EditableRecordKind } from "../domain/services/recordEditing";
 import { linkPreparationWork, preparationTargets, type PreparationWorkTarget } from "../domain/services/preparationWork";
+import { getWorkBedTargets } from "../domain/services/selectors";
 
 const repository = createGardenRepository();
 let unsubscribeRemoteData: (() => void) | null = null;
@@ -71,6 +72,11 @@ type ObservationMemoInput = Pick<ObservationMemo, "managementSheetId" | "managem
 type PestRecordInput = Pick<PestRecord, "managementSheetId" | "managementSheetPlantId" | "detectedDate" | "pestType" | "severity" | "symptom" | "action">;
 type PhotoInput = { managementSheetId: string } & Pick<Photo, "managementSheetPlantId" | "imageBlob" | "thumbnailBlob" | "mimeType" | "fileSize" | "description" | "photoDate"> & Partial<Pick<Photo, "recordType" | "recordId" | "albumId">>;
 type AttachedPhotoInput = Omit<PhotoInput, "managementSheetId" | "managementSheetPlantId" | "recordType" | "recordId">;
+type BedWorkInput = Pick<WorkLog, "workType" | "content"> & {
+  dates: { date: string; scheduled: boolean }[];
+  sourceSheetId: string;
+  sourcePlantId: string | null;
+};
 type MaterialUsageInput = Pick<MaterialUsage, "managementSheetId" | "usedDate" | "itemName" | "quantity" | "unit" | "cost" | "memo">;
 type SheetEvaluationInput = Pick<SheetEvaluation, "managementSheetId" | "rating" | "summary" | "improvement" | "evaluatedAt">;
 
@@ -110,6 +116,7 @@ interface GardenState {
   addWorkLog: (input: Pick<WorkLog, "managementSheetId" | "managementSheetPlantId" | "workDate" | "workType" | "content" | "author">, photo?: AttachedPhotoInput | AttachedPhotoInput[]) => Promise<WorkLog>;
   deleteWorkLog: (workLogId: string) => Promise<void>;
   addZoneWorkLog: (zoneId: string, workDate: string, workType: string, content: string, photo?: AttachedPhotoInput | AttachedPhotoInput[]) => Promise<WorkLog[]>;
+  addWorkForBeds: (zoneId: string, bedIds: string[], input: BedWorkInput, photos?: AttachedPhotoInput[]) => Promise<void>;
   addHarvestRecord: (input: Pick<HarvestRecord, "managementSheetId" | "managementSheetPlantId" | "harvestDate" | "quantity" | "unit" | "quality" | "notes">, photo?: AttachedPhotoInput | AttachedPhotoInput[]) => Promise<HarvestRecord>;
   deleteHarvestRecord: (harvestRecordId: string) => Promise<void>;
   addPhoto: (input: PhotoInput) => Promise<Photo>;
@@ -877,6 +884,41 @@ export const useGardenStore = create<GardenState>((set, get) => ({
     });
   },
 
+  async addWorkForBeds(zoneId, bedIds, input, photos) {
+    await persistMutation(set, () => get().data, "선택한 틀에 작업을 저장했습니다.", (data) => {
+      const ids = new Set(bedIds);
+      const targets = getWorkBedTargets(data, zoneId).filter(({ bed }) => ids.has(bed.id));
+      if (!ids.size || targets.length !== ids.size) throw new Error("같은 Zone에서 작업한 틀을 선택해 주세요.");
+
+      const bedsBySheet = new Map<string | null, string[]>();
+      for (const target of targets) {
+        const sheetId = target.sheetId ?? null;
+        const idsForSheet = bedsBySheet.get(sheetId) ?? [];
+        idsForSheet.push(target.bed.id);
+        bedsBySheet.set(sheetId, idsForSheet);
+      }
+
+      const attachments = attachedPhotos(photos);
+      const timestamp = nowIso();
+      for (const { date, scheduled } of input.dates) {
+        const batchId = bedsBySheet.size > 1 ? makeId(scheduled ? "scheduleBatch" : "batch") : null;
+        for (const [managementSheetId, targetBedIds] of bedsBySheet) {
+          const managementSheetPlantId = managementSheetId === input.sourceSheetId ? input.sourcePlantId : null;
+          const shared = { managementSheetId, managementSheetPlantId, bedIds: targetBedIds, zoneId,
+            content: input.content, batchId, createdAt: timestamp, updatedAt: timestamp };
+          if (scheduled) {
+            data.scheduleReminders.push({ ...shared, id: makeId("schedule"), dueDate: date,
+              category: input.workType, isDone: false, completedAt: null });
+            continue;
+          }
+          const id = makeId("work");
+          data.workLogs.push({ ...shared, id, workDate: date, workType: input.workType, author: "사용자" });
+          for (const item of attachments) data.photos.push(makeAttachedPhoto({ ...item, photoDate: date }, managementSheetId, managementSheetPlantId, "WORK", id));
+        }
+      }
+    });
+  },
+
   async addHarvestRecord(input, photo) {
     return persistMutation(set, () => get().data, "수확기록을 저장했습니다.", (data) => {
       const timestamp = nowIso();
@@ -996,14 +1038,16 @@ export const useGardenStore = create<GardenState>((set, get) => ({
         ? data.scheduleReminders.filter((item) => item.batchId === reminder.batchId && !item.isDone)
         : [reminder];
       const workBatchId = targets.length > 1 ? makeId("batch") : null;
+      const targetIds = new Set(targets.map((item) => item.id));
+      data.scheduleReminders = data.scheduleReminders.map((item) => targetIds.has(item.id)
+        ? { ...item, isDone: true, completedAt: timestamp, updatedAt: timestamp } : item);
       for (const target of targets) {
-        target.isDone = true;
-        target.completedAt = timestamp;
-        target.updatedAt = timestamp;
         data.workLogs.push({
           id: makeId("work"),
           managementSheetId: target.managementSheetId,
           managementSheetPlantId: target.managementSheetPlantId,
+          ...(target.bedIds ? { bedIds: target.bedIds } : {}),
+          ...(target.zoneId ? { zoneId: target.zoneId } : {}),
           workDate: todayIsoDate(),
           workType: target.category,
           content: target.content,

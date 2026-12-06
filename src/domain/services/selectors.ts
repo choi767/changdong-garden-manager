@@ -63,3 +63,20 @@ export function getSheetPlantDisplayName(data: AppData, sheetPlantId: string | n
 export function getBedLabelList(beds: Bed[]): string {
   return beds.map((bed) => bed.displayCode).sort((a, b) => a.localeCompare(b, "ko-KR", { numeric: true })).join(", ");
 }
+
+export function getBedLabelsByIds(data: AppData, bedIds: string[]): string {
+  return getBedLabelList(data.beds.filter((bed) => bedIds.includes(bed.id)));
+}
+
+export function getWorkBedTargets(data: AppData, zoneId: string) {
+  const groups = new Set(data.managementGroups.filter((group) => group.zoneId === zoneId && group.status === "ACTIVE").map((group) => group.id));
+  const sheets = new Map(data.managementSheets.filter((sheet) => sheet.status === "ACTIVE" && groups.has(sheet.managementGroupId)).map((sheet) => [sheet.managementGroupId, sheet.id]));
+  const memberships = new Map(data.memberships.filter((item) => item.isCurrent && !item.removedAt && sheets.has(item.managementGroupId)).map((item) => [item.bedId, item.managementGroupId]));
+
+  return data.beds.filter((bed) => bed.zoneId === zoneId)
+    .sort((a, b) => a.displayCode.localeCompare(b.displayCode, "ko-KR", { numeric: true }))
+    .map((bed) => {
+      const groupId = memberships.get(bed.id);
+      return { bed, sheetId: groupId ? sheets.get(groupId) : undefined };
+    });
+}

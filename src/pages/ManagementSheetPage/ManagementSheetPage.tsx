@@ -5,7 +5,7 @@ import { Calendar, ImagePlus, Sprout } from "lucide-react";
 import StatusPill from "../../components/common/StatusPill";
 import type { Bed, ManagementSheetPlant, Photo, PlantCategory, ScheduleReminder } from "../../domain/entities/models";
 import { cultivationStatusLabel, plantingMethodLabel, sunlightLabel, type CultivationStatus, type PlantingMethod } from "../../domain/enums/status";
-import { getCurrentBedsForGroup, getPastBedsForGroup, getSheetPlants, makeSheetPlantDisplayNameMap } from "../../domain/services/selectors";
+import { getBedLabelsByIds, getCurrentBedsForGroup, getPastBedsForGroup, getSheetPlants, getWorkBedTargets, makeSheetPlantDisplayNameMap } from "../../domain/services/selectors";
 import { isBedAvailable } from "../../domain/services/groupRules";
 import { MAX_SHEET_PLANTS } from "../../domain/services/plantRules";
 import { todayIsoDate } from "../../utils/id";
@@ -63,6 +63,7 @@ function addDaysIso(value: string, days: number): string {
 }
 
 function buildWorkDates(startDate: string, repeatUnit: WorkRepeatUnit, repeatEveryText: string, repeatEndDate: string): string[] {
+  if (!startDate) throw new Error("작업 날짜를 입력해 주세요.");
   if (repeatUnit === "NONE") return [startDate];
   const repeatEvery = Number(repeatEveryText);
   if (!Number.isInteger(repeatEvery) || repeatEvery <= 0) throw new Error("반복 간격은 1 이상의 숫자로 입력해 주세요.");
@@ -168,6 +169,7 @@ export default function ManagementSheetPage() {
   const addWorkLog = useGardenStore((state) => state.addWorkLog);
   const deleteWorkLog = useGardenStore((state) => state.deleteWorkLog);
   const addZoneWorkLog = useGardenStore((state) => state.addZoneWorkLog);
+  const addWorkForBeds = useGardenStore((state) => state.addWorkForBeds);
   const addHarvestRecord = useGardenStore((state) => state.addHarvestRecord);
   const deleteHarvestRecord = useGardenStore((state) => state.deleteHarvestRecord);
   const addPhotos = useGardenStore((state) => state.addPhotos);
@@ -255,6 +257,8 @@ export default function ManagementSheetPage() {
   const [showAllHarvestRecords, setShowAllHarvestRecords] = useState(false);
   const [pendingSchedule, setPendingSchedule] = useState<{ dueDate: string; category: string; content: string; managementSheetPlantId: string | null } | null>(null);
   const [pendingWorkLog, setPendingWorkLog] = useState<{ workDates: string[]; workType: string; content: string; managementSheetPlantId: string | null; isRepeating: boolean } | null>(null);
+  const [workBedIds, setWorkBedIds] = useState<string[] | null>(null);
+  const [workScopeError, setWorkScopeError] = useState("");
   const [completeScheduleTarget, setCompleteScheduleTarget] = useState<ScheduleReminder | null>(null);
   const [deleteScheduleTarget, setDeleteScheduleTarget] = useState<ScheduleReminder | null>(null);
   const [dirtyCultivationIds, setDirtyCultivationIds] = useState<string[]>([]);
@@ -344,6 +348,7 @@ export default function ManagementSheetPage() {
   const pendingScheduleReminders = scheduleReminders.filter((item) => !item.isDone);
   const visibleScheduleReminders = showAllScheduleReminders ? pendingScheduleReminders : pendingScheduleReminders.slice(0, 5);
   const visibleWorkLogs = showAllWorkLogs ? workLogs : workLogs.slice(0, 5);
+  const workBedTargets = workBedIds ? getWorkBedTargets(data, group.zoneId) : [];
   const observationMemos = (data.observationMemos ?? []).filter((item) => item.managementSheetId === sheet.id).sort((a, b) => compareRecentFirst(a.observedDate, a.createdAt, b.observedDate, b.createdAt)).slice(0, 5);
   const pestRecords = (data.pestRecords ?? []).filter((item) => item.managementSheetId === sheet.id).sort((a, b) => compareRecentFirst(a.detectedDate, a.createdAt, b.detectedDate, b.createdAt)).slice(0, 5);
   const photosForRecord = (recordType: RecordPhotoType, recordId: string) => photos.filter((photo) => photo.recordType === recordType && photo.recordId === recordId);
@@ -359,13 +364,13 @@ export default function ManagementSheetPage() {
     setList(list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, onError = setError) {
     setError("");
     setIsSaving(true);
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "작업에 실패했습니다.");
+      onError(err instanceof Error ? err.message : "작업에 실패했습니다.");
     } finally {
       setIsSaving(false);
     }
@@ -710,15 +715,18 @@ export default function ManagementSheetPage() {
       const workDates = buildWorkDates(workDate, workRepeatUnit, workRepeatEvery, workRepeatEndDate);
       setError("");
       const workType = WORK_TYPE_OPTIONS.filter((option) => workTypes.includes(option)).join(", ");
+      setWorkBedIds(null);
+      setWorkScopeError("");
       setPendingWorkLog({ workDates, workType, content: workContent, managementSheetPlantId: workPlantId || null, isRepeating: workRepeatUnit !== "NONE" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "반복 작업 설정을 확인해 주세요.");
     }
   }
 
-  async function savePendingWorkLog(scope: "zone" | "current") {
-    if (!pendingWorkLog) return;
+  async function savePendingWorkLog(scope: "zone" | "current" | "beds") {
+    if (!pendingWorkLog || isSaving) return;
     if (!requireCultivationSaved()) return;
+    setWorkScopeError("");
     await run(async () => {
       const today = todayIsoDate();
       if (recordPhotoFiles.work.length) setRecordPhotoSaving("work");
@@ -729,28 +737,36 @@ export default function ManagementSheetPage() {
             description: ["작업기록", pendingWorkLog.workType, pendingWorkLog.content.trim()].filter(Boolean).join(": ")
           })
           : undefined;
-        for (const targetDate of pendingWorkLog.workDates) {
-          const isFuturePlan = targetDate > today || pendingWorkLog.isRepeating;
-          if (scope === "zone" && isFuturePlan) {
-            await addZoneScheduleReminder(group.zoneId, targetDate, pendingWorkLog.workType, pendingWorkLog.content);
-          } else if (scope === "zone") {
-            await addZoneWorkLog(group.zoneId, targetDate, pendingWorkLog.workType, pendingWorkLog.content, attachedPhoto?.map((photo) => ({ ...photo, photoDate: targetDate })));
-          } else if (isFuturePlan) {
-            await addScheduleReminder({
-              managementSheetId: activeSheet.id,
-              managementSheetPlantId: pendingWorkLog.managementSheetPlantId,
-              dueDate: targetDate,
-              category: pendingWorkLog.workType,
-              content: pendingWorkLog.content
-            });
-          } else {
-            await addWorkLog({ managementSheetId: activeSheet.id, managementSheetPlantId: pendingWorkLog.managementSheetPlantId, workDate: targetDate, workType: pendingWorkLog.workType, content: pendingWorkLog.content, author: "사용자" }, attachedPhoto?.map((photo) => ({ ...photo, photoDate: targetDate })));
+        const dates = pendingWorkLog.workDates.map((date) => ({ date, scheduled: date > today || pendingWorkLog.isRepeating }));
+        if (scope === "beds") {
+          await addWorkForBeds(group.zoneId, workBedIds ?? [], {
+            dates, workType: pendingWorkLog.workType, content: pendingWorkLog.content,
+            sourceSheetId: activeSheet.id, sourcePlantId: pendingWorkLog.managementSheetPlantId
+          }, attachedPhoto);
+        } else {
+          for (const { date, scheduled } of dates) {
+            if (scope === "zone" && scheduled) {
+              await addZoneScheduleReminder(group.zoneId, date, pendingWorkLog.workType, pendingWorkLog.content);
+            } else if (scope === "zone") {
+              await addZoneWorkLog(group.zoneId, date, pendingWorkLog.workType, pendingWorkLog.content, attachedPhoto?.map((photo) => ({ ...photo, photoDate: date })));
+            } else if (scheduled) {
+              await addScheduleReminder({
+                managementSheetId: activeSheet.id,
+                managementSheetPlantId: pendingWorkLog.managementSheetPlantId,
+                dueDate: date,
+                category: pendingWorkLog.workType,
+                content: pendingWorkLog.content
+              });
+            } else {
+              await addWorkLog({ managementSheetId: activeSheet.id, managementSheetPlantId: pendingWorkLog.managementSheetPlantId, workDate: date, workType: pendingWorkLog.workType, content: pendingWorkLog.content, author: "사용자" }, attachedPhoto?.map((photo) => ({ ...photo, photoDate: date })));
+            }
           }
         }
       } finally {
         setRecordPhotoSaving("");
       }
       setPendingWorkLog(null);
+      setWorkBedIds(null);
       setWorkTypes([]);
       setWorkPlantId("");
       setWorkContent("");
@@ -758,11 +774,15 @@ export default function ManagementSheetPage() {
       setWorkRepeatEvery("0");
       setWorkRepeatEndDate("");
       clearRecordPhoto("work");
-    });
+    }, setWorkScopeError);
   }
 
   async function onDeleteWorkLog(workLogId: string) {
-    await runConfirmed("이 작업이력을 삭제하시겠습니까?", () => deleteWorkLog(workLogId));
+    const workLog = workLogs.find((item) => item.id === workLogId);
+    const message = workLog?.bedIds && workLog.batchId
+      ? "이 작업을 함께 기록한 모든 틀에서 삭제할까요?"
+      : "이 작업이력을 삭제하시겠습니까?";
+    await runConfirmed(message, () => deleteWorkLog(workLogId));
   }
 
   async function onCompleteSchedule(scheduleId: string) {
@@ -1320,7 +1340,7 @@ export default function ManagementSheetPage() {
                 {visibleScheduleReminders.map((item) => (
                   <div className="timeline-item" key={item.id}>
                     <p>
-                      {item.dueDate} · <strong>{group.displayCode}</strong> · {sheetPlantName(item.managementSheetPlantId)} · {item.category}{formatRecordNote("일정내용", item.content, ": ")}
+                      {item.dueDate} · <strong>{group.displayCode}</strong>{item.bedIds && ` · 틀 ${getBedLabelsByIds(data, item.bedIds)}`} · {sheetPlantName(item.managementSheetPlantId)} · {item.category}{formatRecordNote("일정내용", item.content, ": ")}
                     </p>
                     <div className="button-row compact">
                       <span className="schedule-badge">예정</span>
@@ -1346,7 +1366,7 @@ export default function ManagementSheetPage() {
                   <div className="timeline-item" key={item.id}>
                     <div>
                       <p>
-                        {item.workDate} · <strong>{group.displayCode}</strong> · {sheetPlantName(item.managementSheetPlantId)} · {item.workType}{formatRecordNote("작업내용", item.content, ": ")}
+                        {item.workDate} · <strong>{group.displayCode}</strong>{item.bedIds && ` · 틀 ${getBedLabelsByIds(data, item.bedIds)}`} · {sheetPlantName(item.managementSheetPlantId)} · {item.workType}{formatRecordNote("작업내용", item.content, ": ")}
                       </p>
                       <RecordPhotoList photos={photosForRecord("WORK", item.id)} onPreview={(photo, url) => setPreviewPhoto({ photo, url })} onDelete={(photoId) => void onDeletePhoto(photoId)} />
                       <PhotoAttachmentButton target={{ recordType: "WORK", recordId: item.id }} />
@@ -1570,7 +1590,7 @@ export default function ManagementSheetPage() {
       {pendingWorkLog && (
         <div className="modal-backdrop" role="presentation">
           <div className="modal-panel decision-modal" role="dialog" aria-modal="true" aria-labelledby="work-scope-title">
-            <h2 id="work-scope-title">Zone {group.zoneNumber} 내 모든 관리표에 같은 내용을 올릴까요?</h2>
+            <h2 id="work-scope-title">{workBedIds ? `Zone ${group.zoneNumber} 틀번호선택` : "작업을 어디에 저장할까요?"}</h2>
             <p>
               {pendingWorkLog.workDates[0]}
               {pendingWorkLog.workDates.length > 1 ? ` ~ ${pendingWorkLog.workDates[pendingWorkLog.workDates.length - 1]}` : ""}
@@ -1580,10 +1600,29 @@ export default function ManagementSheetPage() {
               {pendingWorkLog.workDates.length}회 저장
             </p>
             {pendingWorkLog.content && <p className="muted-text">{formatRecordNote("작업내용", pendingWorkLog.content)}</p>}
+            {workBedIds && <>
+              <fieldset className="preparation-choices" disabled={isSaving || data.photosPending}>
+                <legend>작업한 틀</legend>
+                <div className="preparation-choice-list">
+                  {workBedTargets.map(({ bed }) => <label key={bed.id}>
+                    <input type="checkbox" checked={workBedIds.includes(bed.id)} onChange={() => toggle(workBedIds, setWorkBedIds, bed.id)} />{bed.displayCode}
+                  </label>)}
+                </div>
+              </fieldset>
+              <p aria-live="polite">{workBedIds.length}개 선택{workBedIds.length > 0 && ` · ${getBedLabelsByIds(data, workBedIds)}`}</p>
+            </>}
+            {workScopeError && <p className="form-error" role="alert">{workScopeError}</p>}
+            {data.photosPending && <p className="form-error">기존 사진을 불러온 뒤 저장할 수 있습니다.</p>}
             <div className="button-row">
-              <button className="primary-button" type="button" onClick={() => void savePendingWorkLog("zone")}>예</button>
-              <button className="secondary-button" type="button" onClick={() => void savePendingWorkLog("current")}>아니오(현재 관리표에만 저장)</button>
-              <button className="danger-button" type="button" onClick={() => setPendingWorkLog(null)}>취소(저장하지 않음)</button>
+              {workBedIds ? <>
+                <button className="primary-button" type="button" disabled={!workBedIds.length || isSaving || data.photosPending} onClick={() => void savePendingWorkLog("beds")}>선택한 틀에 저장</button>
+                <button className="secondary-button" type="button" disabled={isSaving} onClick={() => { setWorkBedIds(null); setWorkScopeError(""); }}>뒤로</button>
+              </> : <>
+                <button className="primary-button" type="button" disabled={isSaving || data.photosPending} onClick={() => void savePendingWorkLog("zone")}>같은존내 모든 관리표</button>
+                <button className="secondary-button" type="button" disabled={isSaving || data.photosPending} onClick={() => void savePendingWorkLog("current")}>현재관리표</button>
+                <button className="secondary-button" type="button" disabled={isSaving || data.photosPending} onClick={() => { setWorkBedIds([]); setWorkScopeError(""); }}>틀번호선택</button>
+              </>}
+              <button className="secondary-button" type="button" disabled={isSaving} onClick={() => { setPendingWorkLog(null); setWorkBedIds(null); }}>취소</button>
             </div>
           </div>
         </div>
@@ -1607,7 +1646,7 @@ export default function ManagementSheetPage() {
       {completeScheduleTarget && (
         <div className="modal-backdrop" role="presentation">
           <div className="modal-panel decision-modal" role="dialog" aria-modal="true" aria-labelledby="complete-schedule-title">
-            <h2 id="complete-schedule-title">Z{group.zoneNumber} 전체 그룹에 적용된 묶음 작업입니다</h2>
+            <h2 id="complete-schedule-title">{completeScheduleTarget.bedIds ? "선택한 틀에 적용된 묶음 작업입니다" : `Z${group.zoneNumber} 전체 그룹에 적용된 묶음 작업입니다`}</h2>
             <p>{completeScheduleTarget.dueDate} · {completeScheduleTarget.category}</p>
             <p className="muted-text">전체완료 또는 현재 관리그룹만 완료 중 선택하세요.</p>
             <div className="button-row">

@@ -120,8 +120,10 @@ export interface ManagementSheetPlant {
 
 export interface WorkLog {
   id: string;
-  managementSheetId: string;
+  managementSheetId: string | null;
   managementSheetPlantId: string | null;
+  bedIds?: string[];
+  zoneId?: string;
   workDate: string;
   workType: string;
   content: string;
@@ -171,8 +173,10 @@ export interface Photo {
 
 export interface ScheduleReminder {
   id: string;
-  managementSheetId: string;
+  managementSheetId: string | null;
   managementSheetPlantId: string | null;
+  bedIds?: string[];
+  zoneId?: string;
   dueDate: string;
   category: string;
   content: string;
