@@ -6,6 +6,7 @@ import { useGardenStore } from "../../stores/gardenStore";
 import { formatRecordNote } from "../../utils/recordNotes";
 import type { ScheduleReminder, WorkLog } from "../../domain/entities/models";
 import { getBedLabelsByIds, getSheetPlantDisplayName } from "../../domain/services/selectors";
+import WorkHistorySearch from "./WorkHistorySearch";
 
 function uniqueByBatch<T extends { id: string; batchId: string | null }>(items: T[]): T[] {
   const seen = new Set<string>();
@@ -115,6 +116,8 @@ export default function ScheduleWorkPage() {
           <h1>일정/작업</h1>
         </div>
       </header>
+
+      <WorkHistorySearch logs={appData.workLogs} renderTarget={(log) => recordTargetNode(log, appData.workLogs)} renderPlant={plantName} />
 
       {zones.map((zone) => {
         const zoneSchedules = uniqueByBatch(recordsForZone(appData.scheduleReminders ?? [], zone.id).filter((item) => !item.isDone))

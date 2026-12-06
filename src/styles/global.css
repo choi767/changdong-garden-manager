@@ -1821,6 +1821,27 @@ button:disabled, select:disabled { opacity: .55; cursor: not-allowed; }
   display: grid;
   gap: 14px;
 }
+.work-history-search h2 { margin-top: 0; }
+.work-search-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; max-width: 420px; }
+.work-search-dates input { width: 100%; min-width: 0; }
+.work-search-types summary { cursor: pointer; font-weight: 800; }
+.work-search-types[open] summary { margin-bottom: 8px; }
+.work-search-types .compact-action { margin-top: 8px; }
+.work-search-backdrop { inset: 0 0 0 260px; }
+.work-search-results {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  max-height: min(720px, 100%);
+  overflow: hidden;
+}
+.work-search-results-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.work-search-results-header h2, .work-search-results-header p { margin: 0; }
+.work-search-results-header p { margin-top: 5px; color: var(--muted); }
+.work-search-result-list { overflow: auto; overscroll-behavior: contain; }
+.work-search-result-list ul { margin: 0; padding: 0; list-style: none; }
+.work-search-result-list li { padding: 8px 0; border-top: 1px solid var(--line); }
+.work-search-result-list p { margin: 3px 0; overflow-wrap: anywhere; }
 .record-edit-backdrop { z-index: 80; }
 .record-edit-dialog { width: min(600px, 100%); }
 .record-edit-fields { display: grid; gap: 14px; border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -1941,6 +1962,7 @@ button:disabled, select:disabled { opacity: .55; cursor: not-allowed; }
 }
 
 @media (max-width: 920px) {
+  .work-search-backdrop { inset: 0 0 80px; padding: 10px; }
   html,
   body,
   #root {

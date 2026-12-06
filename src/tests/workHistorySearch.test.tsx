@@ -1,0 +1,64 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import Layout from "../components/layout/Layout";
+import type { WorkLog } from "../domain/entities/models";
+import { createInitialData } from "../domain/services/seedData";
+import ScheduleWorkPage from "../pages/ScheduleWorkPage/ScheduleWorkPage";
+import { useGardenStore } from "../stores/gardenStore";
+
+function work(id: string, workDate: string, workType: string, content: string, batchId: string | null = null): WorkLog {
+  return { id, workDate, workType, content, batchId, managementSheetId: null, managementSheetPlantId: null,
+    bedIds: ["bed_1_1"], zoneId: "zone_1", author: "사용자", createdAt: workDate, updatedAt: workDate };
+}
+
+beforeEach(() => {
+  const data = createInitialData();
+  data.workLogs = [
+    work("first", "2026-10-10", "로터리, 멀칭", "오전 경운", "one-batch"),
+    work("second", "2026-10-10", "로터리, 멀칭", "오전 경운", "one-batch"),
+    work("third", "2026-10-20", "방제(토양 벌레잡기)", "수작업 완료"),
+    work("fourth", "2026-10-21", "경운(로터리 포함)", "기간 밖 기록"),
+    work("fifth", "2026-10-11", "물주기", "고르지 않은 종류")
+  ];
+  useGardenStore.setState({ data, loading: false, loadError: null, notice: null });
+});
+afterEach(cleanup);
+
+it("날짜와 작업 종류로 검색하고 묶음 작업을 한 건으로 보여 준 뒤 메뉴 이동 시 닫는다", () => {
+  render(<MemoryRouter initialEntries={["/tasks"]}>
+    <Routes><Route element={<Layout />}>
+      <Route path="/" element={<h1>테스트 홈</h1>} />
+      <Route path="/tasks" element={<ScheduleWorkPage />} />
+    </Route></Routes>
+  </MemoryRouter>);
+
+  const headingOrder = screen.getAllByRole("heading").map((heading) => heading.textContent);
+  expect(headingOrder.slice(0, 3)).toEqual(["일정/작업", "작업내용 검색", "Zone 1"]);
+  const start = screen.getByLabelText<HTMLInputElement>("시작일");
+  const end = screen.getByLabelText<HTMLInputElement>("종료일");
+  start.value = "2026-10-22";
+  end.value = "2026-10-20";
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("종료일은 시작일과 같거나 그 이후여야 합니다.");
+
+  start.value = "2026-10-10";
+  fireEvent.click(screen.getByText("작업 종류 · 전체"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "경운(로터리 포함)" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "방제(토양 수작업벌레잡기)" }));
+  const search = screen.getByRole("button", { name: "검색" });
+  fireEvent.click(search);
+  const dialog = within(screen.getByRole("dialog", { name: "작업 검색 결과" }));
+  expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+  expect(dialog.getByText("수작업 완료")).toBeInTheDocument();
+  expect(dialog.getAllByText("오전 경운")).toHaveLength(1);
+  expect(dialog.queryByText("기간 밖 기록")).not.toBeInTheDocument();
+  expect(dialog.queryByText("고르지 않은 종류")).not.toBeInTheDocument();
+
+  fireEvent.click(dialog.getByRole("button", { name: "끄기" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(search);
+  fireEvent.click(screen.getByRole("button", { name: "홈" }));
+  expect(screen.getByRole("heading", { name: "테스트 홈" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
