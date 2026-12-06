@@ -27,6 +27,32 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("같은 기간과 작업종류로 일반 작업과 3-16의 준비작업을 함께 검색한다", () => {
+  const data = useGardenStore.getState().data!;
+  data.workLogs.push(work("soil", "2026-11-10", "흙 보충", "일반 작업"));
+  data.beds.find((bed) => bed.id === "bed_3_16")!.status = "PREPARING";
+  const targets = ["bed_3_16", "bed_3_17"].map((bedId) => ({ bedId, membershipId: null }));
+  data.preparationWorkLogs = [
+    { id: "soil", workDate: "2026-11-14", workType: "멀칭, 흙보충", content: "준비 기록", targets, createdAt: "2026-11-14" },
+    { id: "outside", workDate: "2026-12-08", workType: "흙 보충", content: "기간 밖 준비 기록", targets, createdAt: "2026-12-08" },
+    { id: "other", workDate: "2026-11-14", workType: "멀칭", content: "다른 준비 기록", targets, createdAt: "2026-11-14" }
+  ];
+  render(<MemoryRouter><ScheduleWorkPage /></MemoryRouter>);
+
+  screen.getByLabelText<HTMLInputElement>("시작일").value = "2026-10-01";
+  screen.getByLabelText<HTMLInputElement>("종료일").value = "2026-12-07";
+  fireEvent.click(screen.getByText("작업종류선택"));
+  fireEvent.click(screen.getByRole("checkbox", { name: "흙 보충" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+
+  const results = within(screen.getByRole("dialog"));
+  const rows = results.getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent("2026-11-14 · 멀칭, 흙보충 · 준비작업");
+  expect(rows[0]).toHaveTextContent("틀 3-16, 3-17");
+  expect(rows[1]).toHaveTextContent("일반 작업");
+});
+
 it("날짜와 작업 종류로 검색하고 묶음 작업을 한 건으로 보여 준 뒤 메뉴 이동 시 닫는다", () => {
   render(<MemoryRouter initialEntries={["/tasks"]}>
     <Routes><Route element={<Layout />}>

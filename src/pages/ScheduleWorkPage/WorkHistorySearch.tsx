@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { WorkLog } from "../../domain/entities/models";
+import type { PreparationWorkLog, WorkLog } from "../../domain/entities/models";
 import { preparationDate } from "../../domain/services/preparationWork";
 import WorkTypeOptions from "../../components/common/WorkTypeOptions";
 
 const workTypeAliases: Record<string, string> = {
   "로터리": "경운(로터리 포함)",
   "경운": "경운(로터리 포함)",
-  "방제(토양 벌레잡기)": "방제(토양 수작업벌레잡기)"
+  "방제(토양 벌레잡기)": "방제(토양 수작업벌레잡기)",
+  "흙보충": "흙 보충"
 };
 
-function workTypesOf(log: WorkLog): string[] {
+function workTypesOf(log: WorkLog | PreparationWorkLog): string[] {
   return log.workType.split(/[,，]/).map((part) => part.trim()).filter(Boolean)
     .map((part) => Object.hasOwn(workTypeAliases, part) ? workTypeAliases[part] : part);
 }
@@ -20,9 +21,16 @@ function recentStart(end: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-export default function WorkHistorySearch({ logs, renderTarget, renderPlant }: {
+function resultKey(log: WorkLog | PreparationWorkLog): string {
+  if ("targets" in log) return `preparation:${log.id}`;
+  return log.batchId ? `batch:${log.batchId}` : `work:${log.id}`;
+}
+
+export default function WorkHistorySearch({ logs, preparationLogs, renderTarget, renderPreparationTarget, renderPlant }: {
   logs: WorkLog[];
+  preparationLogs: PreparationWorkLog[];
   renderTarget: (log: WorkLog) => ReactNode;
+  renderPreparationTarget: (log: PreparationWorkLog) => ReactNode;
   renderPlant: (plantId: string | null) => string;
 }) {
   const [today] = useState(() => preparationDate());
@@ -65,11 +73,11 @@ export default function WorkHistorySearch({ logs, renderTarget, renderPlant }: {
   }
 
   const seen = new Set<string>();
-  const results = query ? logs.filter((log) => log.workDate >= query.start && log.workDate <= query.end
+  const results = query ? [...logs, ...preparationLogs].filter((log) => log.workDate >= query.start && log.workDate <= query.end
     && (!query.types.length || workTypesOf(log).some((type) => query.types.includes(type))))
     .sort((a, b) => b.workDate.localeCompare(a.workDate) || b.createdAt.localeCompare(a.createdAt))
     .filter((log) => {
-      const key = log.batchId ? `batch:${log.batchId}` : log.id;
+      const key = resultKey(log);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -102,9 +110,11 @@ export default function WorkHistorySearch({ logs, renderTarget, renderPlant }: {
         <div className="work-search-result-list">
           {!results.length && <p className="empty-text">조건에 맞는 작업이 없습니다.</p>}
           {results.length > 0 && <ul>
-            {results.map((log) => <li key={log.id}>
-              <p><strong>{log.workDate} · {log.workType}</strong></p>
-              <p>{renderTarget(log)}{log.managementSheetPlantId && <> · {renderPlant(log.managementSheetPlantId)}</>}</p>
+            {results.map((log) => <li key={resultKey(log)}>
+              <p><strong>{log.workDate} · {log.workType}{"targets" in log && " · 준비작업"}</strong></p>
+              <p>{"targets" in log ? renderPreparationTarget(log) : <>
+                {renderTarget(log)}{log.managementSheetPlantId && <> · {renderPlant(log.managementSheetPlantId)}</>}
+              </>}</p>
               {log.content.trim() && <p className="preparation-work-content">{log.content}</p>}
             </li>)}
           </ul>}

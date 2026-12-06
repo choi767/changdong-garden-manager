@@ -117,7 +117,13 @@ export default function ScheduleWorkPage() {
         </div>
       </header>
 
-      <WorkHistorySearch logs={appData.workLogs} renderTarget={(log) => recordTargetNode(log, appData.workLogs)} renderPlant={plantName} />
+      <WorkHistorySearch
+        logs={appData.workLogs}
+        preparationLogs={appData.preparationWorkLogs ?? []}
+        renderTarget={(log) => recordTargetNode(log, appData.workLogs)}
+        renderPreparationTarget={(log) => <strong>틀 {getBedLabelsByIds(appData, log.targets.map((target) => target.bedId))}</strong>}
+        renderPlant={plantName}
+      />
 
       {zones.map((zone) => {
         const zoneSchedules = uniqueByBatch(recordsForZone(appData.scheduleReminders ?? [], zone.id).filter((item) => !item.isDone))
