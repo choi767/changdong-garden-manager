@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bug, CalendarCheck, Camera, Database, Eye, History, Home, Layers3, Leaf, PackageCheck, Settings, Star } from "lucide-react";
+import { Bug, CalendarCheck, Camera, Database, Eye, History, Home, Layers3, Leaf, Map, PackageCheck, Settings, Star } from "lucide-react";
 import Notice from "../common/Notice";
 import { useGardenStore } from "../../stores/gardenStore";
 
@@ -27,6 +27,7 @@ const navItems = [
   { to: "/evaluations", label: "평가", icon: Star },
   { to: "/plants", label: "DB", icon: Leaf },
   { to: "/history", label: "과거", icon: History },
+  { to: "/map", label: "지도", icon: Map },
   { to: "/settings", label: "설정", icon: Settings }
 ];
 
