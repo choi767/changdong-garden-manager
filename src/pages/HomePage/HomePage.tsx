@@ -123,7 +123,7 @@ export default function HomePage() {
             </label>
             <button type="submit" className="primary-button">찾기</button>
           </form>
-          <Link className="secondary-button compact-action" to="/preparation">준비작업 기록</Link>
+          <Link className="secondary-button compact-action home-preparation-link" to="/preparation">준비작업 기록</Link>
           {searchMessage && <p className="home-find-message">{searchMessage}</p>}
         </div>
       </div>

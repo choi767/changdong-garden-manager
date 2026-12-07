@@ -515,6 +515,7 @@ textarea { min-height: 96px; resize: vertical; }
 .primary-button { background: var(--primary); color: white; }
 .primary-button:hover { background: var(--primary-strong); }
 .secondary-button { background: #e8eee8; color: #21382c; }
+.home-preparation-link { background: var(--bed-preparing); color: #543a18; }
 .danger-button { background: #b43b32; color: #fff; }
 .attention-button {
   animation: savePulse 1.05s ease-in-out infinite;
