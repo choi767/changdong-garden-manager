@@ -1,4 +1,4 @@
-import { createBrowserRouter, createHashRouter } from "react-router-dom";
+import { createBrowserRouter, createHashRouter, Navigate } from "react-router-dom";
 import Layout from "../components/layout/Layout";
 import HomePage from "../pages/HomePage/HomePage";
 import BedDetailPage from "../pages/BedDetailPage/BedDetailPage";
@@ -13,7 +13,6 @@ import HarvestOverviewPage from "../pages/HarvestOverviewPage/HarvestOverviewPag
 import PhotoOverviewPage from "../pages/PhotoOverviewPage/PhotoOverviewPage";
 import EvaluationOverviewPage from "../pages/EvaluationOverviewPage/EvaluationOverviewPage";
 import HistoryPage from "../pages/HistoryPage/HistoryPage";
-import ZoneMapPage from "../pages/ZoneMapPage/ZoneMapPage";
 import SettingsPage from "../pages/SettingsPage/SettingsPage";
 import PreparationWorkPage from "../pages/PreparationWorkPage/PreparationWorkPage";
 
@@ -36,7 +35,7 @@ const routes = [
       { path: "evaluations", element: <EvaluationOverviewPage /> },
       { path: "plants", element: <PlantDatabasePage /> },
       { path: "history", element: <HistoryPage /> },
-      { path: "map", element: <ZoneMapPage /> },
+      { path: "map", element: <Navigate to="/" replace state={{ openMap: true }} /> },
       { path: "settings", element: <SettingsPage /> }
     ]
   }

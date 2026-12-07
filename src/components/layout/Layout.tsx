@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Bug, CalendarCheck, Camera, Database, Eye, History, Home, Layers3, Leaf, Map, PackageCheck, Settings, Star } from "lucide-react";
 import Notice from "../common/Notice";
+import ZoneMapPopup from "../common/ZoneMapPopup";
 import { useGardenStore } from "../../stores/gardenStore";
 
 function ConnectionBanner() {
@@ -27,7 +29,7 @@ const navItems = [
   { to: "/evaluations", label: "평가", icon: Star },
   { to: "/plants", label: "DB", icon: Leaf },
   { to: "/history", label: "과거", icon: History },
-  { to: "/map", label: "지도", icon: Map },
+  { to: null, label: "지도", icon: Map },
   { to: "/settings", label: "설정", icon: Settings }
 ];
 
@@ -38,6 +40,18 @@ function isActivePath(pathname: string, target: string): boolean {
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapButton = useRef<HTMLButtonElement>(null);
+  const openMapFromLink = location.state?.openMap === true;
+
+  useEffect(() => {
+    if (openMapFromLink) setMapOpen(true);
+  }, [location.key, openMapFromLink]);
+
+  function closeMap() {
+    setMapOpen(false);
+    mapButton.current?.focus();
+  }
 
   return (
     <div className="app-shell">
@@ -52,6 +66,13 @@ export default function Layout() {
         <nav className="nav-list" aria-label="주 메뉴">
           {navItems.map((item) => {
             const Icon = item.icon;
+            if (item.to === null) return (
+              <button key={item.label} ref={mapButton} type="button" className={mapOpen ? "active" : ""}
+                aria-haspopup="dialog" aria-expanded={mapOpen} onClick={() => setMapOpen((open) => !open)}>
+                <Icon size={20} aria-hidden="true" />
+                {item.label}
+              </button>
+            );
             const active = isActivePath(location.pathname, item.to);
             return (
               <button
@@ -74,6 +95,7 @@ export default function Layout() {
         <ConnectionBanner />
         <Outlet />
       </main>
+      {mapOpen && <ZoneMapPopup onClose={closeMap} />}
     </div>
   );
 }
